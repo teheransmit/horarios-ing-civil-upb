@@ -1,0 +1,27 @@
+{
+  "name": "horarios-ing-civil-upb",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Planificador interactivo de horarios 2027-I para estudiantes de Ingeniería Civil — UPB Seccional Montería (Oferta oficial SIGAA Banner 9, comparador de escenarios y horarios Gimnasio UPB).",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "refresh-sigaa": "node scripts/refresh-sigaa.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/react": "^19.1.5",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.7.0",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
