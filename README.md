@@ -25,3 +25,9 @@ Para actualizar el catálogo directamente desde la API pública de consulta de h
 npm run refresh-sigaa
 npm run build
 ```
+
+## Autor y Apoyo Voluntario
+
+- **GitHub:** [@teheransmit](https://github.com/teheransmit)
+- **Bre-B (Colombia · Nu, Nequi, Bancolombia, Daviplata, etc.):** Llave **`@STM159`**
+- **PayPal:** [Donar con PayPal](https://www.paypal.com/donate/?business=santiagosmitttt%40gmail.com&no_recurring=0&item_name=Apoyo+Planificador+Horarios+Ing.+Civil+UPB&currency_code=USD)

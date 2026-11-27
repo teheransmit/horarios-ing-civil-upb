@@ -12,7 +12,10 @@ import {
   Download,
   Dumbbell,
   Edit3,
+  ExternalLink,
+  Github,
   GraduationCap,
+  Heart,
   Info,
   Layers,
   Moon,
@@ -56,6 +59,13 @@ const SCENARIOS_STORAGE_KEY = 'upb_civil_2027_scenarios_v1';
 const ACTIVITIES_STORAGE_KEY = 'upb_civil_2027_activities_v1';
 const THEME_STORAGE_KEY = 'upb_civil_2027_theme_v1';
 const BUDGET_STORAGE_KEY = 'upb_civil_2027_budget_v1';
+
+// Enlaces públicos del proyecto y aportes voluntarios (sin teléfonos personales)
+const GITHUB_PROFILE_URL = 'https://github.com/teheransmit';
+const GITHUB_REPO_URL = 'https://github.com/teheransmit/horarios-ing-civil-upb';
+const BREB_PUBLIC_KEY = '@STM159';
+const PAYPAL_DONATE_URL =
+  'https://www.paypal.com/donate/?business=santiagosmitttt%40gmail.com&no_recurring=0&item_name=Apoyo+Planificador+Horarios+Ing.+Civil+UPB&currency_code=USD';
 
 type FilterTab =
   | 'sem_1'
@@ -150,6 +160,10 @@ export default function SchedulePlanner() {
   // Calculadora opcional de créditos / matrícula
   const [showBudgetCalc, setShowBudgetCalc] = useState(false);
   const [budget, setBudget] = useState<BudgetConfig>(DEFAULT_BUDGET);
+
+  // Modal de Donaciones / Apoyo y GitHub
+  const [showDonateModal, setShowDonateModal] = useState(false);
+  const [copiedKey, setCopiedKey] = useState(false);
 
   // Toast
   const [toast, setToast] = useState<string | null>(null);
@@ -785,6 +799,17 @@ export default function SchedulePlanner() {
       .catch(() => showToast(`Enlace listo: ${url}`));
   };
 
+  const handleCopyBrebKey = () => {
+    navigator.clipboard
+      ?.writeText(BREB_PUBLIC_KEY)
+      .then(() => {
+        setCopiedKey(true);
+        showToast(`Llave Bre-B ${BREB_PUBLIC_KEY} copiada al portapapeles.`);
+        window.setTimeout(() => setCopiedKey(false), 2600);
+      })
+      .catch(() => showToast(`Llave Bre-B: ${BREB_PUBLIC_KEY}`));
+  };
+
   const handleExportIcs = () => {
     if (selectedSections.length === 0) {
       showToast('No hay materias seleccionadas para exportar.');
@@ -866,6 +891,27 @@ export default function SchedulePlanner() {
             >
               <Download className="w-3.5 h-3.5" />
               <span>Exportar .ics</span>
+            </button>
+
+            <a
+              href={GITHUB_PROFILE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 shadow-xs transition-colors"
+              title="Ver perfil de GitHub (@teheransmit)"
+            >
+              <Github className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">@teheransmit</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => setShowDonateModal(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white shadow-xs transition-all"
+              title="Apoyar el proyecto con un aporte voluntario (Bre-B Nu o PayPal)"
+            >
+              <Heart className="w-3.5 h-3.5 fill-current" />
+              <span>Apoyar</span>
             </button>
 
             <button
@@ -1974,8 +2020,36 @@ export default function SchedulePlanner() {
           </section>
         </div>
 
-        {/* Footer informativo */}
-        <footer className="pt-4 pb-8 text-center text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
+        {/* Footer informativo con GitHub y Apoyo Voluntario */}
+        <footer className="pt-4 pb-8 text-center text-[11px] text-slate-500 dark:text-slate-400 space-y-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <a
+              href={GITHUB_PROFILE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-bold hover:border-slate-400 transition-colors"
+            >
+              <Github className="w-3.5 h-3.5" />
+              <span>GitHub · @teheransmit</span>
+            </a>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold hover:border-emerald-400 transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Código abierto (Repositorio)</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowDonateModal(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/70 text-purple-700 dark:text-purple-300 font-bold hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-colors"
+            >
+              <Heart className="w-3.5 h-3.5 fill-current" />
+              <span>Donar / Apoyar (Bre-B {BREB_PUBLIC_KEY} · PayPal)</span>
+            </button>
+          </div>
           <p>
             Datos públicos extraídos de la oferta académica SIGAA Banner 9 — Universidad Pontificia Bolivariana, Seccional Montería (Periodos 202710 y 202750).
           </p>
@@ -1984,6 +2058,139 @@ export default function SchedulePlanner() {
           </p>
         </footer>
       </main>
+
+      {/* MODAL DE APOYO / DONACIONES VOLUNTARIAS + GITHUB */}
+      {showDonateModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowDonateModal(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Cabecera del Modal */}
+            <div className="px-5 py-4 bg-gradient-to-r from-purple-700 via-fuchsia-600 to-teal-500 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center">
+                  <Heart className="w-5 h-5 fill-current" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black tracking-tight">Apoyar este proyecto</h3>
+                  <p className="text-[11px] text-white/90">
+                    100% gratis para estudiantes de Ingeniería Civil UPB Montería
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDonateModal(false)}
+                className="cursor-pointer p-1.5 rounded-xl bg-white/15 hover:bg-white/25 transition-colors"
+                title="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Si esta herramienta te ahorró tiempo armando tu horario 2027-I y quieres apoyar el mantenimiento y futuras actualizaciones del catálogo SIGAA, puedes dejar un aporte voluntario o darle una estrella en GitHub:
+              </p>
+
+              {/* OPCIÓN 1: BRE-B | NU CON LLAVE ALFANUMÉRICA PRIVADA (@STM159) */}
+              <div className="rounded-2xl border border-purple-200 dark:border-purple-800/70 bg-gradient-to-br from-purple-50 via-white to-teal-50/70 dark:from-purple-950/40 dark:via-slate-900 dark:to-teal-950/30 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-base font-black tracking-tight bg-gradient-to-r from-teal-500 to-emerald-500 bg-clip-text text-transparent">
+                      Bre-B
+                    </span>
+                    <span className="text-purple-400 font-light">|</span>
+                    <span className="text-base font-black tracking-tight text-purple-700 dark:text-purple-400">
+                      Nu
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                    Colombia · $0 comisión · Al instante
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-xl bg-white dark:bg-slate-950/70 border border-purple-200/80 dark:border-purple-800/60 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 block">
+                      Llave Bre-B (cualquier banco)
+                    </span>
+                    <span className="text-xl font-black font-mono tracking-tight text-slate-900 dark:text-white select-all">
+                      {BREB_PUBLIC_KEY}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyBrebKey}
+                    className={`cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-xs ${
+                      copiedKey
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-purple-700 hover:bg-purple-600 text-white'
+                    }`}
+                  >
+                    {copiedKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey ? '¡Llave copiada!' : `Copiar ${BREB_PUBLIC_KEY}`}</span>
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                  Desde <strong>Nequi, Bancolombia, Daviplata, Nu</strong> o cualquier banco en Colombia: entra a <strong>Bre-B / Transferir con llave</strong> y pega <strong>{BREB_PUBLIC_KEY}</strong>. Llega en segundos y sin costo.
+                </p>
+              </div>
+
+              {/* OPCIÓN 2: PAYPAL */}
+              <div className="rounded-2xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-black text-sky-800 dark:text-sky-300">PayPal</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                      Tarjeta o Saldo PayPal
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    Aporte voluntario seguro en línea desde cualquier país o tarjeta.
+                  </p>
+                </div>
+                <a
+                  href={PAYPAL_DONATE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#0070BA] hover:bg-[#005EA6] text-white shadow-xs transition-colors"
+                >
+                  <span>Donar con PayPal</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+
+              {/* OPCIÓN 3: GITHUB DEL CREADOR */}
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <a
+                  href={GITHUB_PROFILE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
+                >
+                  <Github className="w-4 h-4" />
+                  <span>github.com/teheransmit</span>
+                </a>
+                <a
+                  href={GITHUB_REPO_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition-colors"
+                >
+                  <span>⭐ Dejar estrella en GitHub</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
