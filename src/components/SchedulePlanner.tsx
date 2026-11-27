@@ -13,17 +13,21 @@ import {
   Dumbbell,
   Edit3,
   ExternalLink,
+  FileText,
   Github,
   GraduationCap,
   Heart,
   Info,
+  Laptop,
   Layers,
   Lock,
   MessageSquareHeart,
   Moon,
   Plus,
   Search,
+  Settings2,
   Share2,
+  Smartphone,
   Sparkles,
   Star,
   Sun,
@@ -41,6 +45,13 @@ import {
 } from '../data/pensumCivil2019';
 import InteractivePensum from './InteractivePensum';
 import FeedbackModal from './FeedbackModal';
+import StudentOnboardingModal from './StudentOnboardingModal';
+import {
+  createDefaultPreferences,
+  loadStudentPreferences,
+  saveStudentPreferences,
+  type StudentPreferences,
+} from '../lib/studentPrefs';
 import type {
   CourseGroup,
   CustomActivityBlock,
@@ -57,6 +68,7 @@ import {
   findSectionClashes,
   formatCop,
   formatMeetingsSummary,
+  formatUpbClassroom,
   generateScheduleIcs,
   getCourseColor,
   START_HOUR_GRID,
@@ -124,7 +136,7 @@ interface BudgetConfig {
   includeInsurance: boolean;
   insuranceCop: number;
   includeGym: boolean;
-  gymMonths: number;
+  gymMonths: number | null;
   gymMonthlyCop: number;
 }
 
@@ -134,7 +146,7 @@ const DEFAULT_BUDGET: BudgetConfig = {
   includeInsurance: true,
   insuranceCop: 36000,
   includeGym: false,
-  gymMonths: 5,
+  gymMonths: null,
   gymMonthlyCop: 51700,
 };
 
@@ -180,6 +192,16 @@ export default function SchedulePlanner() {
   const [showBudgetCalc, setShowBudgetCalc] = useState(false);
   const [budget, setBudget] = useState<BudgetConfig>(DEFAULT_BUDGET);
 
+  // Preferencias del estudiante: Computador vs. Teléfono + ¿Vas al Gym UPB?
+  const [prefs, setPrefs] = useState<StudentPreferences>(() => createDefaultPreferences());
+  const [showPrefsModal, setShowPrefsModal] = useState<boolean>(false);
+  const [mobileScheduleTab, setMobileScheduleTab] = useState<'catalog' | 'grid'>('catalog');
+  const [mobileSelectedDay, setMobileSelectedDay] = useState<DayName>('Lunes');
+  const [mobileShowFullWeek, setMobileShowFullWeek] = useState<boolean>(false);
+
+  const isMobileMode = prefs.deviceMode === 'mobile';
+  const usesUpbGym = prefs.usesUpbGym;
+
   // Modales de Donaciones / Feedback
   const [showDonateModal, setShowDonateModal] = useState(false);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
@@ -217,11 +239,29 @@ export default function SchedulePlanner() {
       // ignore
     }
 
+    const loadedPrefs = loadStudentPreferences();
+    setPrefs(loadedPrefs);
+    if (!loadedPrefs.onboardingDone) {
+      setShowPrefsModal(true);
+    }
+
     try {
       const rawBudget = window.localStorage.getItem(BUDGET_STORAGE_KEY);
       if (rawBudget) {
         const parsed = JSON.parse(rawBudget) as Partial<BudgetConfig>;
-        setBudget((prev) => ({ ...prev, ...parsed }));
+        const sanitizedMonths = loadedPrefs.usesUpbGym
+          ? (typeof parsed.gymMonths === 'number' && parsed.gymMonths >= 1
+              ? parsed.gymMonths
+              : loadedPrefs.gymMonths)
+          : null;
+        setBudget((prev) => ({
+          ...prev,
+          ...parsed,
+          includeGym: loadedPrefs.usesUpbGym ? Boolean(parsed.includeGym) : false,
+          gymMonths: sanitizedMonths,
+        }));
+      } else if (loadedPrefs.usesUpbGym && loadedPrefs.gymMonths) {
+        setBudget((prev) => ({ ...prev, includeGym: true, gymMonths: loadedPrefs.gymMonths }));
       }
     } catch {
       // ignore
@@ -715,7 +755,8 @@ export default function SchedulePlanner() {
     const netPerCredit = Math.round(budget.creditValueCop * (1 - Math.max(0, Math.min(100, budget.discountPct)) / 100));
     const creditsSubtotal = totalCredits * netPerCredit;
     const insurance = totalCredits > 0 && budget.includeInsurance ? budget.insuranceCop : 0;
-    const gymTotal = budget.includeGym ? budget.gymMonths * budget.gymMonthlyCop : 0;
+    const activeGymMonths = usesUpbGym && budget.includeGym && budget.gymMonths ? budget.gymMonths : 0;
+    const gymTotal = activeGymMonths * budget.gymMonthlyCop;
     return {
       netPerCredit,
       creditsSubtotal,
@@ -724,7 +765,7 @@ export default function SchedulePlanner() {
       gymTotal,
       grandTotal: creditsSubtotal + insurance + gymTotal,
     };
-  }, [totalCredits, budget]);
+  }, [totalCredits, budget, usesUpbGym]);
 
   // Selección de NRC en un grupo (1 grupo por materia; reemplaza NRCs que se cruzan exacto si el usuario lo elige)
   const handleSelectNrc = (group: CourseGroup, targetNrc: string) => {
@@ -890,10 +931,11 @@ export default function SchedulePlanner() {
     }
 
     const netPerCredit = Math.round(budget.creditValueCop * (1 - budget.discountPct / 100));
+    const activeGymMonths = usesUpbGym && budget.includeGym && budget.gymMonths ? budget.gymMonths : 0;
     const estTotal =
       credits * netPerCredit +
       (credits > 0 && budget.includeInsurance ? budget.insuranceCop : 0) +
-      (budget.includeGym ? budget.gymMonths * budget.gymMonthlyCop : 0);
+      activeGymMonths * budget.gymMonthlyCop;
 
     return {
       coursesCount: secs.length,
@@ -964,6 +1006,61 @@ export default function SchedulePlanner() {
     showToast('Archivo .ics descargado (listo para Google Calendar / Apple Calendar).');
   };
 
+  const handleExportPdf = async () => {
+    if (selectedSections.length === 0) {
+      showToast('Selecciona al menos una materia para descargar tu horario en PDF formato UPB.');
+      return;
+    }
+    try {
+      const { exportUpbSchedulePdf } = await import('../lib/pdfScheduleExporter');
+      const fileName = exportUpbSchedulePdf(activeScenario || { name: 'Mi Horario' }, selectedSections);
+      showToast(`PDF formato oficial UPB descargado (${fileName}).`);
+    } catch {
+      showToast('No se pudo generar el PDF. Intenta nuevamente.');
+    }
+  };
+
+  const handleSavePrefs = (nextPrefs: StudentPreferences) => {
+    setPrefs(nextPrefs);
+    saveStudentPreferences(nextPrefs);
+    setShowPrefsModal(false);
+
+    if (!nextPrefs.usesUpbGym) {
+      setShowGymHours(false);
+      setShowGymWindows(false);
+      updateBudget({ includeGym: false, gymMonths: null });
+    } else {
+      const nextMonths = nextPrefs.gymMonths ?? budget.gymMonths;
+      updateBudget({
+        gymMonths: nextMonths,
+        includeGym: nextMonths !== null && nextMonths > 0,
+      });
+    }
+
+    const modeLabel = nextPrefs.deviceMode === 'mobile' ? 'Modo Teléfono' : 'Modo Computador';
+    const gymLabel = nextPrefs.usesUpbGym ? 'Gym UPB activado' : 'sin Gym UPB';
+    showToast(`Preferencias guardadas: ${modeLabel} · ${gymLabel}.`);
+  };
+
+  const handleQuickToggleDeviceMode = () => {
+    const nextMode = prefs.deviceMode === 'mobile' ? 'desktop' : 'mobile';
+    const nextPrefs: StudentPreferences = { ...prefs, onboardingDone: true, deviceMode: nextMode };
+    setPrefs(nextPrefs);
+    saveStudentPreferences(nextPrefs);
+    showToast(
+      nextMode === 'mobile'
+        ? 'Cambiado a Modo Teléfono (tarjetas y vista por día).'
+        : 'Cambiado a Modo Computador (malla y matriz completa).'
+    );
+  };
+
+  const handleQuickEnableGym = () => {
+    const nextPrefs: StudentPreferences = { ...prefs, onboardingDone: true, usesUpbGym: true };
+    setPrefs(nextPrefs);
+    saveStudentPreferences(nextPrefs);
+    showToast('Opciones de Gimnasio UPB habilitadas. Puedes indicar cuántos meses vas en Estimar Costo.');
+  };
+
   const currentSemNumber = activeTab.startsWith('sem_') ? Number(activeTab.replace('sem_', '')) : null;
 
   return (
@@ -978,95 +1075,130 @@ export default function SchedulePlanner() {
 
       {/* Barra Superior Institucional */}
       <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white flex items-center justify-center shadow-sm shrink-0">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white flex items-center justify-center shadow-sm shrink-0">
               <GraduationCap className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">
-                  Planificador de Horarios 2027-I · Ingeniería Civil
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h1 className="text-sm sm:text-lg font-black tracking-tight text-slate-900 dark:text-white truncate">
+                  {isMobileMode ? 'Horarios Civil 2027-I' : 'Planificador de Horarios 2027-I · Ingeniería Civil'}
                 </h1>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                  UPB Montería · SIGAA Banner 9
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
+                  UPB Montería
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Oferta oficial ({CATALOG.totalSections} secciones: Pregrado 202710 + Formación Continua 202750) · Organizado por semestres 1–9 · 100% local en tu navegador
+              <p className={`text-[11px] text-slate-500 dark:text-slate-400 ${isMobileMode ? 'hidden sm:block' : ''}`}>
+                Oferta oficial ({CATALOG.totalSections} secciones: Pregrado 202710 + Formación Continua 202750) · Organizado por semestres 1–9 · 100% local
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={handleCopyNrcs}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 transition-colors"
-              title="Copiar lista de NRCs seleccionados para matricular en SIGAA"
+              onClick={handleExportPdf}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold bg-rose-600 hover:bg-rose-500 text-white shadow-xs transition-colors"
+              title="Descargar horario armado en PDF con el formato oficial A4 horizontal de Ingeniería Civil UPB"
             >
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copiar NRCs</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleShareLink}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition-colors"
-              title="Generar enlace directo para compartir este horario"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-              <span>Compartir</span>
+              <FileText className="w-3.5 h-3.5" />
+              <span>PDF UPB</span>
             </button>
 
             <button
               type="button"
               onClick={handleExportIcs}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-colors"
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-colors"
               title="Descargar archivo .ics para Google Calendar o Apple Calendar"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Exportar .ics</span>
+              <span className={isMobileMode ? 'hidden sm:inline' : ''}>Exportar .ics</span>
+              {isMobileMode && <span className="sm:hidden">.ics</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyNrcs}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 transition-colors"
+              title="Copiar lista de NRCs seleccionados para matricular en SIGAA"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span className={isMobileMode ? 'hidden sm:inline' : ''}>Copiar NRCs</span>
+              {isMobileMode && <span className="sm:hidden">NRCs</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShareLink}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition-colors"
+              title="Generar enlace directo para compartir este horario"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Compartir</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleQuickToggleDeviceMode}
+              className={`cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition-colors ${
+                isMobileMode
+                  ? 'bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200 border-sky-300 dark:border-sky-700'
+                  : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+              }`}
+              title={isMobileMode ? 'Estás en Modo Teléfono — clic para cambiar a Modo Computador' : 'Estás en Modo Computador — clic para cambiar a Modo Teléfono'}
+            >
+              {isMobileMode ? <Smartphone className="w-3.5 h-3.5" /> : <Laptop className="w-3.5 h-3.5" />}
+              <span>{isMobileMode ? 'Móvil' : 'PC'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPrefsModal(true)}
+              className="cursor-pointer p-1.5 sm:p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
+              title="Configurar dispositivo (PC/Teléfono) y Gimnasio UPB"
+            >
+              <Settings2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             <a
               href={GITHUB_PROFILE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 shadow-xs transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 shadow-xs transition-colors"
               title="Ver perfil de GitHub (@teheransmit)"
             >
               <Github className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">@teheransmit</span>
+              <span className="hidden md:inline">@teheransmit</span>
             </a>
 
             <button
               type="button"
               onClick={() => setShowFeedbackModal(true)}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 transition-colors"
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 transition-colors"
               title="Calificar la página con estrellas y dejar comentarios o sugerencias"
             >
               <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-              <span>Opinar</span>
+              <span className="hidden sm:inline">Opinar</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowDonateModal(true)}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white shadow-xs transition-all"
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white shadow-xs transition-all"
               title="Apoyar el proyecto con un aporte voluntario (Bre-B Nu o PayPal)"
             >
               <Heart className="w-3.5 h-3.5 fill-current" />
-              <span>Apoyar</span>
+              <span className="hidden sm:inline">Apoyar</span>
             </button>
 
             <button
               type="button"
               onClick={toggleTheme}
-              className="cursor-pointer p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
+              className="cursor-pointer p-1.5 sm:p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors"
               title={darkMode ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
             >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {darkMode ? <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
             </button>
           </div>
         </div>
@@ -1156,6 +1288,7 @@ export default function SchedulePlanner() {
           <InteractivePensum
             approvedCourseIds={approvedCourseIds}
             darkMode={darkMode}
+            deviceMode={prefs.deviceMode}
             onChangeApproved={(next) => {
               persistApprovedPensum(next);
               if (next.length > 0) {
@@ -1329,7 +1462,7 @@ export default function SchedulePlanner() {
                     <th className="py-2 px-2.5">Días con clase</th>
                     <th className="py-2 px-2.5">Viernes</th>
                     <th className="py-2 px-2.5">Sábado</th>
-                    <th className="py-2 px-2.5">Gym UPB fijado</th>
+                    {usesUpbGym && <th className="py-2 px-2.5">Gym UPB fijado</th>}
                     <th className="py-2 px-2.5">Cruces</th>
                     <th className="py-2 px-2.5">Costo estimado</th>
                   </tr>
@@ -1355,7 +1488,7 @@ export default function SchedulePlanner() {
                         <td className="py-2 px-2.5 font-mono">{st.daysCount} días</td>
                         <td className="py-2 px-2.5">{st.fridayFree ? '✅ Libre' : '📚 Con clase'}</td>
                         <td className="py-2 px-2.5">{st.saturdayFree ? '✅ Libre' : '📚 Con clase'}</td>
-                        <td className="py-2 px-2.5 font-mono">{st.gymPinnedCount} días</td>
+                        {usesUpbGym && <td className="py-2 px-2.5 font-mono">{st.gymPinnedCount} días</td>}
                         <td className="py-2 px-2.5">
                           {st.clashes === 0 ? (
                             <span className="text-emerald-600 dark:text-emerald-400 font-bold">✅ 0</span>
@@ -1424,7 +1557,7 @@ export default function SchedulePlanner() {
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
                   <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
                     <input
                       type="checkbox"
@@ -1434,15 +1567,78 @@ export default function SchedulePlanner() {
                     />
                     <span>Seguro estudiantil ({formatCop(budget.insuranceCop)})</span>
                   </label>
-                  <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={budget.includeGym}
-                      onChange={(e) => updateBudget({ includeGym: e.target.checked })}
-                      className="accent-orange-600"
-                    />
-                    <span>Incluir Gym UPB ({budget.gymMonths}m × {formatCop(budget.gymMonthlyCop)})</span>
-                  </label>
+
+                  {usesUpbGym ? (
+                    <div className="pt-1.5 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1.5">
+                      <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={budget.includeGym}
+                          onChange={(e) => updateBudget({ includeGym: e.target.checked })}
+                          className="accent-orange-600"
+                        />
+                        <span>Incluir Gym UPB ({formatCop(budget.gymMonthlyCop)}/mes)</span>
+                      </label>
+                      {budget.includeGym && (
+                        <div className="flex flex-wrap items-center gap-1.5 pl-5">
+                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                            ¿Cuántos meses?
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={12}
+                            placeholder="Ej: 4"
+                            value={budget.gymMonths ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const n = raw === '' ? null : Math.max(1, Math.min(12, Math.round(Number(raw) || 1)));
+                              updateBudget({ gymMonths: n });
+                              const nextPrefs: StudentPreferences = { ...prefs, gymMonths: n };
+                              setPrefs(nextPrefs);
+                              saveStudentPreferences(nextPrefs);
+                            }}
+                            className="w-16 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-xs font-mono font-bold outline-none focus:border-orange-500"
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {[1, 2, 3, 4, 5, 6].map((m) => (
+                              <button
+                                key={`b-gym-m-${m}`}
+                                type="button"
+                                onClick={() => {
+                                  updateBudget({ gymMonths: m });
+                                  const nextPrefs: StudentPreferences = { ...prefs, gymMonths: m };
+                                  setPrefs(nextPrefs);
+                                  saveStudentPreferences(nextPrefs);
+                                }}
+                                className={`cursor-pointer px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  budget.gymMonths === m
+                                    ? 'bg-orange-600 text-white'
+                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {m}m
+                              </button>
+                            ))}
+                          </div>
+                          {!budget.gymMonths && (
+                            <span className="text-[10px] text-orange-600 dark:text-orange-400 font-semibold w-full">
+                              Indica cuántos meses vas para sumarlo al estimado.
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleQuickEnableGym}
+                      className="cursor-pointer text-[11px] font-semibold text-orange-700 dark:text-orange-300 hover:underline inline-flex items-center gap-1 pt-0.5"
+                    >
+                      <Dumbbell className="w-3 h-3" />
+                      <span>¿Vas al Gym UPB? Activar estimado</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white flex flex-col justify-center">
@@ -1454,7 +1650,9 @@ export default function SchedulePlanner() {
                   </span>
                   <span className="text-[10px] text-emerald-100/90">
                     Crédito neto: {formatCop(estimatedCosts.netPerCredit)}
-                    {budget.includeGym ? ` · Gym: ${formatCop(estimatedCosts.gymTotal)}` : ''}
+                    {usesUpbGym && budget.includeGym && budget.gymMonths
+                      ? ` · Gym (${budget.gymMonths}m): ${formatCop(estimatedCosts.gymTotal)}`
+                      : ''}
                   </span>
                 </div>
               </div>
@@ -1476,7 +1674,7 @@ export default function SchedulePlanner() {
                   <AlertTriangle className="w-3.5 h-3.5" /> {conflicts.length} cruce(s)
                 </span>
               )}
-              {Object.keys(confirmedGymByDay).length > 0 && (
+              {usesUpbGym && Object.keys(confirmedGymByDay).length > 0 && (
                 <span className="text-xs px-2.5 py-1 rounded-lg bg-orange-500/12 text-orange-700 dark:text-orange-300 font-bold inline-flex items-center gap-1">
                   <Dumbbell className="w-3.5 h-3.5" /> Gym fijado: {Object.keys(confirmedGymByDay).length} día(s)
                 </span>
@@ -1484,31 +1682,45 @@ export default function SchedulePlanner() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowGymHours((v) => !v)}
-                className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                  showGymHours
-                    ? 'bg-orange-600 text-white border-orange-500 shadow-xs'
-                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                <Dumbbell className="w-3.5 h-3.5" />
-                <span>Horarios Gym UPB</span>
-              </button>
+              {usesUpbGym ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowGymHours((v) => !v)}
+                    className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                      showGymHours
+                        ? 'bg-orange-600 text-white border-orange-500 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <Dumbbell className="w-3.5 h-3.5" />
+                    <span>Horarios Gym UPB</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setShowGymWindows((v) => !v)}
-                className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                  showGymWindows
-                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>Ventanas Gym (Clic para fijar)</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowGymWindows((v) => !v)}
+                    className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                      showGymWindows
+                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Ventanas Gym (Clic para fijar)</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleQuickEnableGym}
+                  className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-orange-50 dark:bg-slate-800/70 dark:hover:bg-orange-950/30 text-slate-600 hover:text-orange-700 dark:text-slate-300 dark:hover:text-orange-300 border border-dashed border-slate-300 dark:border-slate-700 transition-colors"
+                  title="Habilita horarios y ventanas del Gimnasio UPB solo si entrenas en el campus"
+                >
+                  <Dumbbell className="w-3.5 h-3.5" />
+                  <span>¿Vas al Gym UPB?</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1695,10 +1907,40 @@ export default function SchedulePlanner() {
           </div>
         )}
 
+        {/* CONMUTADOR MÓVIL DEDICADO: ELEGIR MATERIAS ↔ MI HORARIO */}
+        {isMobileMode && (
+          <div className="sticky top-[56px] z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMobileScheduleTab('catalog')}
+              className={`cursor-pointer py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
+                mobileScheduleTab === 'catalog'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Elegir Materias</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileScheduleTab('grid')}
+              className={`cursor-pointer py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
+                mobileScheduleTab === 'grid'
+                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Mi Horario ({selectedSections.length})</span>
+            </button>
+          </div>
+        )}
+
         {/* CUERPO PRINCIPAL: SELECTOR POR SEMESTRES (IZQUIERDA) + MATRIZ VISUAL SEMANAL (DERECHA) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* COLUMNA IZQUIERDA: FILTROS POR SEMESTRE + TARJETAS DE MATERIAS */}
-          <aside className="lg:col-span-5 xl:col-span-4 space-y-3">
+          <aside className={`lg:col-span-5 xl:col-span-4 space-y-3 ${isMobileMode && mobileScheduleTab !== 'catalog' ? 'hidden' : ''}`}>
             <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3 shadow-xs">
               {/* Buscador Global */}
               <div className="relative">
@@ -2124,20 +2366,192 @@ export default function SchedulePlanner() {
           </aside>
 
           {/* COLUMNA DERECHA: MATRIZ SEMANAL CONTINUA + RESUMEN DE NRCS */}
-          <section className="lg:col-span-7 xl:col-span-8 space-y-4">
+          <section className={`lg:col-span-7 xl:col-span-8 space-y-4 ${isMobileMode && mobileScheduleTab !== 'grid' ? 'hidden' : ''}`}>
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   <h2 className="text-sm font-black text-slate-900 dark:text-white">
-                    Matriz Semanal 2027-I — {activeScenario?.name}
+                    {isMobileMode && !mobileShowFullWeek ? `Agenda por Día — ${activeScenario?.name}` : `Matriz Semanal 2027-I — ${activeScenario?.name}`}
                   </h2>
                 </div>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  6:00 AM – 10:00 PM · Haz clic en las franjas verdes para fijar tu entreno en el Gym UPB
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isMobileMode && (
+                    <button
+                      type="button"
+                      onClick={() => setMobileShowFullWeek((v) => !v)}
+                      className="cursor-pointer px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-800"
+                    >
+                      {mobileShowFullWeek ? 'Vista Agenda por día' : 'Ver matriz semanal completa'}
+                    </button>
+                  )}
+                  {!isMobileMode && (
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {usesUpbGym
+                        ? '6:00 AM – 10:00 PM · Haz clic en las franjas verdes para fijar tu entreno en el Gym UPB'
+                        : '6:00 AM – 10:00 PM · Pasa sobre una materia o pulsa × para quitarla'}
+                    </span>
+                  )}
+                </div>
               </div>
 
+              {isMobileMode && !mobileShowFullWeek ? (
+                /* VISTA AGENDA MÓVIL POR DÍA (CERO SCROLL HORIZONTAL) */
+                <div className="space-y-3">
+                  <div className="grid grid-cols-6 gap-1">
+                    {DAYS.map((d) => {
+                      const count = scheduleBlocks.filter((b) => b.day === d.id).length;
+                      const active = mobileSelectedDay === d.id;
+                      return (
+                        <button
+                          key={`mob-day-${d.id}`}
+                          type="button"
+                          onClick={() => setMobileSelectedDay(d.id)}
+                          className={`cursor-pointer py-2 px-1 rounded-xl border text-center transition-all flex flex-col items-center ${
+                            active
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          <span className="text-[11px] font-black">{d.short}</span>
+                          <span
+                            className={`text-[9px] font-mono mt-0.5 px-1.5 rounded-full ${
+                              active
+                                ? 'bg-white/20 text-white'
+                                : count > 0
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : 'text-slate-400'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {(() => {
+                    const dayClasses = scheduleBlocks
+                      .filter((b) => b.day === mobileSelectedDay)
+                      .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
+                    const dayActs = showActivities
+                      ? activityBlocks
+                          .filter((a) => a.day === mobileSelectedDay)
+                          .sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime))
+                      : [];
+                    const dayGym = usesUpbGym && showGymWindows
+                      ? gymSuggestions.filter((s) => s.day === mobileSelectedDay)
+                      : [];
+
+                    if (dayClasses.length === 0 && dayActs.length === 0 && dayGym.length === 0) {
+                      return (
+                        <div className="py-8 px-4 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 space-y-2">
+                          <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                            Sin clases el {mobileSelectedDay}
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Cambia de día arriba o ve a <strong>Elegir Materias</strong> para inscribir grupos.
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="space-y-2">
+                        {dayClasses.map((blk) => (
+                          <div
+                            key={`mob-blk-${blk.id}`}
+                            className={`rounded-2xl border-l-4 p-3 text-white shadow-xs flex items-start justify-between gap-2 ${blk.color.bg} ${blk.color.border}`}
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-[11px] font-mono font-bold opacity-95">
+                                {blk.startTime} – {blk.endTime} · Aula {formatUpbClassroom(blk.classroom)}
+                              </div>
+                              <div className="text-sm font-black leading-tight">{blk.title}</div>
+                              <div className="text-[11px] opacity-90 truncate">
+                                {blk.nrc} · {blk.professor}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateActiveScenario((sc) => ({
+                                  ...sc,
+                                  nrcs: sc.nrcs.filter((n) => n !== blk.nrc),
+                                }))
+                              }
+                              className="cursor-pointer p-1.5 rounded-xl bg-black/20 hover:bg-black/35 shrink-0"
+                              title="Quitar materia"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+
+                        {dayActs.map((act) => (
+                          <button
+                            key={`mob-act-${act.id}`}
+                            type="button"
+                            onClick={() => {
+                              setFocusedActivityId(act.actId);
+                              setShowActivityEditor(true);
+                            }}
+                            className="cursor-pointer w-full text-left rounded-2xl border border-dashed border-amber-500 bg-amber-50 dark:bg-amber-950/40 p-3 flex items-center justify-between gap-2"
+                          >
+                            <div>
+                              <div className="text-[11px] font-mono font-bold text-amber-800 dark:text-amber-300">
+                                {act.startTime} – {act.endTime} · Actividad personal
+                              </div>
+                              <div className="text-xs font-black text-amber-950 dark:text-amber-100">{act.label}</div>
+                            </div>
+                            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 underline">Editar</span>
+                          </button>
+                        ))}
+
+                        {dayGym.map((sug) => {
+                          const isPinned = confirmedGymByDay[mobileSelectedDay] === sug.slotId;
+                          return (
+                            <button
+                              key={`mob-gym-${sug.slotId}`}
+                              type="button"
+                              onClick={() => handleToggleGymSlot(mobileSelectedDay, sug.slotId, sug.timeRange)}
+                              className={`cursor-pointer w-full text-left rounded-2xl border border-dashed p-3 flex items-center justify-between gap-2 ${
+                                isPinned
+                                  ? 'bg-emerald-600 text-white border-emerald-400'
+                                  : 'bg-emerald-50 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200 border-emerald-400'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <Zap className="w-4 h-4 shrink-0" />
+                                <div>
+                                  <div className="text-xs font-black">
+                                    {isPinned ? `Gym UPB fijado (${sug.type})` : `Ventana libre Gym UPB (${sug.type})`}
+                                  </div>
+                                  <div className="text-[11px] font-mono opacity-90">{sug.timeRange}</div>
+                                </div>
+                              </div>
+                              <span className="text-[10px] font-bold underline">
+                                {isPinned ? 'Soltar' : 'Fijar'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+
+                  {selectedSections.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleExportPdf}
+                      className="cursor-pointer w-full py-2.5 px-4 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 text-white shadow-xs flex items-center justify-center gap-2"
+                    >
+                      <FileText className="w-4 h-4" />
+                      <span>Descargar Horario en PDF (Formato Oficial UPB)</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
               <div className="overflow-x-auto">
                 <div className="min-w-[660px]">
                   {/* Encabezado de días */}
@@ -2189,7 +2603,8 @@ export default function SchedulePlanner() {
                           })}
 
                           {/* Capa 1: Horarios oficiales Gym UPB Montería */}
-                          {showGymHours &&
+                          {usesUpbGym &&
+                            showGymHours &&
                             gymShiftBlocks
                               .filter((g) => g.day === day.id)
                               .map((g) => (
@@ -2206,7 +2621,8 @@ export default function SchedulePlanner() {
                               ))}
 
                           {/* Capa 2: Ventanas disponibles para entrenar en el Gym UPB (clic para fijar) */}
-                          {showGymWindows &&
+                          {usesUpbGym &&
+                            showGymWindows &&
                             dayGymSug.map((sug) => {
                               const isPinned = confirmedGymByDay[day.id] === sug.slotId;
                               const topPct = (sug.start / TOTAL_MINUTES) * 100;
@@ -2296,6 +2712,7 @@ export default function SchedulePlanner() {
                   </div>
                 </div>
               </div>
+              )}
             </div>
 
             {/* Tabla Resumen de Materias y NRCs Seleccionados */}
@@ -2306,13 +2723,22 @@ export default function SchedulePlanner() {
                   Resumen para Matrícula en SIGAA ({selectedSections.length} materias · {totalCredits} créditos)
                 </h3>
                 {selectedSections.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleCopyNrcs}
-                    className="cursor-pointer text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
-                  >
-                    <Copy className="w-3 h-3" /> Copiar lista completa
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportPdf}
+                      className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-rose-600 hover:bg-rose-500 text-white shadow-xs transition-colors"
+                    >
+                      <FileText className="w-3 h-3" /> Descargar PDF (UPB)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyNrcs}
+                      className="cursor-pointer text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3 h-3" /> Copiar lista completa
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -2430,6 +2856,16 @@ export default function SchedulePlanner() {
         onSubmittedToast={showToast}
       />
 
+      {/* MODAL DE BIENVENIDA / PREFERENCIAS (COMPUTADOR VS TELÉFONO + GYM UPB) */}
+      <StudentOnboardingModal
+        open={showPrefsModal}
+        initialPrefs={prefs}
+        isFirstTime={!prefs.onboardingDone}
+        gymMonthlyCop={budget.gymMonthlyCop}
+        onSave={handleSavePrefs}
+        onClose={() => setShowPrefsModal(false)}
+      />
+
       {/* MODAL DE APOYO / DONACIONES VOLUNTARIAS + QR BRE-B NU + PAYPAL + GITHUB */}
       {showDonateModal && (
         <div
@@ -2485,13 +2921,15 @@ export default function SchedulePlanner() {
                   </span>
                 </div>
 
-                {/* Tarjeta QR Bre-B | Nu editada con Llave @STM159 */}
+                {/* Código QR Bre-B | Nu puro recortado (sin número personal ni texto extra) */}
                 <div className="flex justify-center">
-                  <img
-                    src="./qr-breb-nu.png"
-                    alt="Código QR Bre-B Nu — Llave @STM159"
-                    className="w-56 sm:w-64 rounded-2xl border border-purple-200/80 dark:border-purple-800/60 shadow-sm bg-white"
-                  />
+                  <div className="p-2.5 rounded-2xl bg-white border border-purple-200/90 dark:border-purple-700/70 shadow-sm">
+                    <img
+                      src="./qr-breb-nu.png"
+                      alt="Código QR Bre-B Nu — Llave @STM159"
+                      className="w-44 h-44 sm:w-48 sm:h-48 object-contain block"
+                    />
+                  </div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-950/70 border border-purple-200/80 dark:border-purple-800/60 flex flex-wrap items-center justify-between gap-2">

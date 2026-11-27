@@ -164,6 +164,29 @@ export function formatCop(amount: number): string {
   return `$${Math.round(amount).toLocaleString('es-CO')}`;
 }
 
+export function formatUpbClassroom(classroom?: string, building?: string): string {
+  const raw = String(classroom || '').trim();
+  if (!raw || /por asignar|sin aula|virtual/i.test(raw)) {
+    if (/virtual/i.test(raw)) return 'Virtual';
+    return 'Por asignar';
+  }
+  const blockMatch = raw.match(/^MOPB0?(\d+)\s+(.+)$/i);
+  if (blockMatch) {
+    return `${blockMatch[2].trim()} B${blockMatch[1]}`;
+  }
+  const bld = String(building || '').trim();
+  const bldMatch = bld.match(/^MOPB0?(\d+)$/i);
+  if (bldMatch && !raw.includes(`B${bldMatch[1]}`)) {
+    const cleanRoom = raw.replace(/^MOPB0?\d+\s*/i, '').trim();
+    return `${cleanRoom} B${bldMatch[1]}`;
+  }
+  const genericMop = raw.match(/^MOP([A-Z]+)\s+(.+)$/i);
+  if (genericMop) {
+    return `${genericMop[2].trim()} ${genericMop[1]}`;
+  }
+  return raw.replace(/\s+/g, ' ').slice(0, 14);
+}
+
 export function meetingsOverlap(a: CourseMeeting, b: CourseMeeting): boolean {
   if (a.day !== b.day) return false;
   return toMinutes(a.startTime) < toMinutes(b.endTime) && toMinutes(a.endTime) > toMinutes(b.startTime);

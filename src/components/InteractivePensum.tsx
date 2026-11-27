@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
   GitBranch,
+  LayoutGrid,
+  ListChecks,
   Lock,
   Maximize2,
   Minimize2,
@@ -12,6 +14,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
+import type { DeviceMode } from '../lib/studentPrefs';
 import {
   evaluateStudentPensum,
   getAllAncestors,
@@ -97,6 +100,7 @@ const CYCLE_STYLE_DARK: Record<
 interface InteractivePensumProps {
   approvedCourseIds: number[];
   darkMode: boolean;
+  deviceMode: DeviceMode;
   onChangeApproved: (next: number[]) => void;
   onGoToSchedule: () => void;
 }
@@ -104,6 +108,7 @@ interface InteractivePensumProps {
 export default function InteractivePensum({
   approvedCourseIds,
   darkMode,
+  deviceMode,
   onChangeApproved,
   onGoToSchedule,
 }: InteractivePensumProps) {
@@ -113,6 +118,16 @@ export default function InteractivePensum({
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [hoveredS, setHoveredS] = useState<number | null>(null);
+  const [mobileSelectedSem, setMobileSelectedSem] = useState<number>(1);
+  const [forceFullPdfGrid, setForceFullPdfGrid] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (deviceMode === 'desktop') {
+      setForceFullPdfGrid(false);
+    }
+  }, [deviceMode]);
+
+  const showMobileCards = deviceMode === 'mobile' && !forceFullPdfGrid;
 
   const isLightSheet = sheetTheme === 'official_pdf' && !darkMode ? true : sheetTheme === 'official_pdf';
   const palette = isLightSheet ? CYCLE_STYLE_LIGHT : CYCLE_STYLE_DARK;
@@ -278,14 +293,14 @@ export default function InteractivePensum({
               <span>Cascada automática</span>
             </label>
 
-            <div className="relative">
+            <div className="relative flex-1 sm:flex-none min-w-[160px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar materia, código o #S..."
-                className="w-48 pl-8 pr-6 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none focus:border-emerald-500"
+                className="w-full sm:w-48 pl-8 pr-6 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none focus:border-emerald-500"
               />
               {searchQuery && (
                 <button
@@ -298,6 +313,17 @@ export default function InteractivePensum({
               )}
             </div>
 
+            {deviceMode === 'mobile' && (
+              <button
+                type="button"
+                onClick={() => setForceFullPdfGrid((v) => !v)}
+                className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-800"
+              >
+                {showMobileCards ? <LayoutGrid className="w-3.5 h-3.5" /> : <ListChecks className="w-3.5 h-3.5" />}
+                <span>{showMobileCards ? 'Ver malla PDF' : 'Vista tarjetas'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setSheetTheme((t) => (t === 'official_pdf' ? 'dark_studio' : 'official_pdf'))}
@@ -306,14 +332,16 @@ export default function InteractivePensum({
               {isLightSheet ? 'Hoja Oficial PDF' : 'Modo Oscuro'}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setCompactFit((v) => !v)}
-              className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
-            >
-              {compactFit ? <Maximize2 className="w-3 h-3" /> : <Minimize2 className="w-3 h-3" />}
-              <span>{compactFit ? 'Ampliar' : 'Compactar'}</span>
-            </button>
+            {!showMobileCards && (
+              <button
+                type="button"
+                onClick={() => setCompactFit((v) => !v)}
+                className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
+              >
+                {compactFit ? <Maximize2 className="w-3 h-3" /> : <Minimize2 className="w-3 h-3" />}
+                <span>{compactFit ? 'Ampliar' : 'Compactar'}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -342,15 +370,250 @@ export default function InteractivePensum({
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
-            Pasa el mouse sobre una materia para ver <strong>REQ</strong> (prerrequisitos) y <strong>ABRE</strong> (qué desbloquea)
-          </span>
+          {!showMobileCards && (
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Pasa el mouse sobre una materia para ver <strong>REQ</strong> (prerrequisitos) y <strong>ABRE</strong> (qué desbloquea)
+            </span>
+          )}
         </div>
       </section>
 
       {/* ===================================================================== */}
-      {/* DOCUMENTO OFICIAL INTERACTIVO (RÉPLICA EXACTA 1:1 DEL PDF UPB 2019)   */}
+      {/* MODO TELÉFONO OPTIMIZADO: TARJETAS TÁCTILES POR SEMESTRE (I–IX)        */}
       {/* ===================================================================== */}
+      {showMobileCards ? (
+        <div className="space-y-3 pb-16">
+          {/* Selector táctil horizontal de semestres */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-2.5 shadow-xs space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                Elige un semestre para marcar lo cursado:
+              </span>
+              <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                {state.approvedCredits}/{state.totalCredits} cr
+              </span>
+            </div>
+
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {state.semesterSummaries.map((semSum) => {
+                const { meta } = semSum;
+                const isActive = !normalizedQuery && mobileSelectedSem === meta.semester;
+                const isComplete = semSum.approvedCourses === semSum.totalCourses && semSum.totalCourses > 0;
+                return (
+                  <button
+                    key={`mob-sem-${meta.semester}`}
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setMobileSelectedSem(meta.semester);
+                    }}
+                    className={`cursor-pointer shrink-0 px-3 py-2 rounded-xl border text-center transition-all flex flex-col items-center min-w-[64px] ${
+                      isActive
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : isComplete
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <span className="text-xs font-black">Sem {meta.roman}</span>
+                    <span className={`text-[10px] font-mono ${isActive ? 'text-white/90' : 'opacity-75'}`}>
+                      {semSum.approvedCourses}/{semSum.totalCourses}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Acciones rápidas del semestre activo */}
+            {!normalizedQuery && (() => {
+              const activeSemSum = state.semesterSummaries.find((s) => s.meta.semester === mobileSelectedSem);
+              if (!activeSemSum) return null;
+              const isAllDone =
+                activeSemSum.approvedCourses === activeSemSum.totalCourses && activeSemSum.totalCourses > 0;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800">
+                  <div className="text-xs">
+                    <span className="font-black text-slate-900 dark:text-white">
+                      Semestre {activeSemSum.meta.roman}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-1.5 font-mono">
+                      ({activeSemSum.approvedCredits}/{activeSemSum.meta.cr} cr)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSemesterColumn(activeSemSum.meta.semester)}
+                      className={`cursor-pointer px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors ${
+                        isAllDone
+                          ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                          : 'bg-emerald-600 text-white border-emerald-600'
+                      }`}
+                    >
+                      {isAllDone
+                        ? `Desmarcar Sem ${activeSemSum.meta.roman}`
+                        : `Marcar todo Sem ${activeSemSum.meta.roman}`}
+                    </button>
+                    {activeSemSum.meta.semester > 1 && !isAllDone && (
+                      <button
+                        type="button"
+                        onClick={() => handleMarkUpToSemester(activeSemSum.meta.semester)}
+                        className="cursor-pointer px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
+                      >
+                        Hasta Sem {activeSemSum.meta.semester}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Tarjetas táctiles de materias con colores oficiales del Plan 2019 */}
+          <div className="space-y-2.5">
+            {(() => {
+              const list = PUBLIC_PENSUM_COURSES.filter((c) => {
+                if (!normalizedQuery && c.semester !== mobileSelectedSem) return false;
+                return matchesFilter(c);
+              }).sort((a, b) => a.semester - b.semester || a.row - b.row);
+
+              if (list.length === 0) {
+                return (
+                  <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No hay materias en este semestre con el filtro seleccionado.
+                  </div>
+                );
+              }
+
+              return list.map((course) => {
+                const st = state.statusByS[course.s];
+                const cStyle = palette[course.cycle];
+                const cycleMeta = PENSUM_CYCLES.find((cy) => cy.id === course.cycle);
+                const reqNames = course.prereqs.map((id) => PENSUM_BY_S[id]?.name).filter(Boolean);
+                const missingNames = (state.unmetPrereqsByS[course.s] || []).map((c) => c.name);
+                const unlocksNames = getAllDescendants(course.s)
+                  .slice(0, 3)
+                  .map((id) => PENSUM_BY_S[id]?.name)
+                  .filter(Boolean);
+
+                return (
+                  <button
+                    key={`mob-course-${course.s}`}
+                    type="button"
+                    onClick={() => handleToggleCourse(course)}
+                    className={`cursor-pointer w-full text-left rounded-2xl border-2 overflow-hidden transition-all active:scale-[0.99] shadow-xs ${
+                      st === 'approved'
+                        ? 'border-emerald-600 ring-2 ring-emerald-500/25'
+                        : st === 'locked'
+                          ? `${cStyle.border} opacity-80`
+                          : cStyle.border
+                    } ${cStyle.cardBg}`}
+                  >
+                    {/* Banda superior con color oficial del ciclo */}
+                    <div
+                      className={`px-3 py-1.5 flex items-center justify-between gap-2 border-b ${cStyle.headerBg} ${cStyle.border}`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[10px] font-black font-mono px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/15">
+                          #{course.s}
+                        </span>
+                        <span className="text-[10px] font-extrabold uppercase truncate">
+                          {cycleMeta?.shortLabel || course.cycle}
+                        </span>
+                        {normalizedQuery && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/60 dark:bg-black/30">
+                            Sem {PENSUM_SEMESTERS[course.semester - 1]?.roman}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black ${
+                          st === 'approved'
+                            ? 'bg-emerald-600 text-white'
+                            : st === 'available'
+                              ? 'bg-sky-600 text-white'
+                              : 'bg-slate-600 text-white'
+                        }`}
+                      >
+                        {st === 'approved' ? (
+                          <>
+                            <CheckCircle2 className="w-3 h-3" /> Aprobada
+                          </>
+                        ) : st === 'available' ? (
+                          <>
+                            <Unlock className="w-3 h-3" /> Disponible
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-3 h-3" /> Bloqueada
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    {/* Cuerpo de la tarjeta */}
+                    <div className="p-3 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-black text-sm leading-snug text-slate-900 dark:text-white">
+                          {course.name}
+                        </div>
+                        <span className="shrink-0 text-[11px] font-mono font-black px-2 py-0.5 rounded-lg bg-white/80 dark:bg-slate-900/70 text-slate-900 dark:text-white border border-black/10">
+                          {course.credits} cr
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono opacity-85 text-slate-800 dark:text-slate-200">
+                        <span>Cód: {course.pdfCode}</span>
+                        <span>·</span>
+                        <span>HP {course.hp} | HI {course.hi}</span>
+                      </div>
+
+                      {reqNames.length > 0 && (
+                        <div className="text-[11px] text-slate-800 dark:text-slate-200 pt-0.5">
+                          <span className="font-extrabold">REQ:</span> {reqNames.join(', ')}
+                        </div>
+                      )}
+                      {st === 'locked' && missingNames.length > 0 && (
+                        <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                          Falta aprobar: {missingNames.join(', ')}
+                        </div>
+                      )}
+                      {unlocksNames.length > 0 && st !== 'approved' && (
+                        <div className="text-[10px] text-slate-700 dark:text-slate-300 opacity-90">
+                          <span className="font-bold">ABRE:</span> {unlocksNames.join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              });
+            })()}
+          </div>
+
+          {/* Barra flotante inferior en móvil para pasar directo a Armar Horario */}
+          <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2 shadow-lg">
+            <div className="text-[11px]">
+              <div className="font-black text-slate-900 dark:text-white">
+                {state.approvedCount}/59 cursadas · {state.approvedCredits} cr
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                {state.availableCount} materias habilitadas para 2027-I
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onGoToSchedule}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shrink-0"
+            >
+              <span>Armar Horario</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : (
+      /* ===================================================================== */
+      /* DOCUMENTO OFICIAL INTERACTIVO (RÉPLICA EXACTA 1:1 DEL PDF UPB 2019)   */
+      /* ===================================================================== */
       <div
         className={`rounded-3xl border shadow-md overflow-hidden transition-colors ${
           isLightSheet
@@ -869,6 +1132,7 @@ export default function InteractivePensum({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }
