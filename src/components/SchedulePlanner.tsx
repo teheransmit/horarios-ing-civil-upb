@@ -318,11 +318,14 @@ export default function SchedulePlanner() {
     return out;
   }, [activeNrcs, sectionByNrc]);
 
-  // Agrupación del catálogo por materia (subjectCourse + term)
+  // Agrupación del catálogo por materia (en pensum_civil unifica códigos equivalentes como ETIC-7607 / 5555-0010)
   const groupedCourses = useMemo<CourseGroup[]>(() => {
     const map = new Map<string, CourseGroup>();
     for (const sec of CATALOG.sections) {
-      const key = `${sec.term}|${sec.bucket}|${sec.semester ?? 'x'}|${sec.subjectCourse}`;
+      const key =
+        sec.bucket === 'pensum_civil'
+          ? `${sec.term}|${sec.bucket}|${sec.semester ?? 'x'}|${sec.title}`
+          : `${sec.term}|${sec.bucket}|${sec.semester ?? 'x'}|${sec.subjectCourse}`;
       let g = map.get(key);
       if (!g) {
         g = {
@@ -337,6 +340,8 @@ export default function SchedulePlanner() {
           sections: [],
         };
         map.set(key, g);
+      } else if (!g.code.split(' / ').includes(sec.code)) {
+        g.code = `${g.code} / ${sec.code}`;
       }
       if (sec.credits > g.credits) g.credits = sec.credits;
       g.sections.push(sec);
@@ -1659,6 +1664,11 @@ export default function SchedulePlanner() {
                                       >
                                         {sec.nrc}
                                       </span>
+                                      {group.code.includes(' / ') && (
+                                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                          {sec.code}
+                                        </span>
+                                      )}
                                       {sec.isCivilAllocated && group.bucket === 'pensum_civil' && (
                                         <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
                                           Civil
