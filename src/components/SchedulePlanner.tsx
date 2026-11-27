@@ -150,7 +150,8 @@ function createBlankScenario(name = 'Mi Horario 1'): ScheduleScenario {
 
 export default function SchedulePlanner() {
   const [darkMode, setDarkMode] = useState<boolean>(false);
-  const [mainView, setMainView] = useState<'schedule' | 'pensum'>('schedule');
+  // Arranca en Paso 1 ('pensum') por defecto para usuarios nuevos; quienes ya tienen horarios/pensum guardados pueden pasar directo a 'schedule'
+  const [mainView, setMainView] = useState<'schedule' | 'pensum'>('pensum');
   const [approvedCourseIds, setApprovedCourseIds] = useState<number[]>([]);
   const [filterByPensum, setFilterByPensum] = useState<boolean>(true);
   const [showLockedSection, setShowLockedSection] = useState<boolean>(false);
@@ -243,6 +244,7 @@ export default function SchedulePlanner() {
         if (Array.isArray(parsed) && parsed.length > 0) {
           setApprovedCourseIds(parsed.filter((n) => typeof n === 'number'));
           setActiveTab('eligible_for_me');
+          setMainView('schedule');
         }
       }
     } catch {
@@ -284,6 +286,7 @@ export default function SchedulePlanner() {
           updatedAt: new Date().toISOString(),
         };
         loadedScenarios = [sharedScen, ...loadedScenarios];
+        setMainView('schedule');
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
         showToast(`Se cargó un horario compartido con ${sharedScen.nrcs.length} NRC(s).`);
       }
@@ -331,12 +334,37 @@ export default function SchedulePlanner() {
     } catch {
       // ignore
     }
+
+    // Retirar automáticamente de todos los borradores cualquier materia que el usuario acaba de marcar como ya aprobada
+    if (next.length > 0) {
+      const nextApprovedSet = new Set(next);
+      let removedCount = 0;
+      const cleanedScenarios = scenarios.map((sc) => {
+        const filteredNrcs = sc.nrcs.filter((nrc) => {
+          const sec = sectionByNrc.get(nrc);
+          if (!sec) return true;
+          const codeKey = sec.subjectCourse.toUpperCase().replace(/[^A-Z0-9]/g, '');
+          const pCourse = PENSUM_BY_SIGAA_CODE[codeKey];
+          if (pCourse && nextApprovedSet.has(pCourse.s)) {
+            removedCount++;
+            return false;
+          }
+          return true;
+        });
+        return filteredNrcs.length === sc.nrcs.length ? sc : { ...sc, nrcs: filteredNrcs };
+      });
+      if (removedCount > 0) {
+        persistScenarios(cleanedScenarios);
+        showToast(`Se quitaron ${removedCount} materia(s) ya aprobadas de tu borrador de horario.`);
+      }
+    }
   };
 
   const studentPensum = useMemo(() => evaluateStudentPensum(approvedCourseIds), [approvedCourseIds]);
   const hasPensumProgress = approvedCourseIds.length > 0;
   const pensumFilterActive = filterByPensum && hasPensumProgress;
 
+  // Verifica contra el Pensum en CUALQUIER pestaña (Civil, Formación Continua 202750, Electivas/CBFH, etc.)
   const resolveGroupPensumInfo = (
     group: CourseGroup
   ): {
@@ -344,9 +372,6 @@ export default function SchedulePlanner() {
     status: 'approved' | 'available' | 'locked' | 'open';
     missingPrereqs: PublicPensumCourse[];
   } => {
-    if (group.bucket !== 'pensum_civil') {
-      return { pensumCourse: null, status: 'open', missingPrereqs: [] };
-    }
     let found: PublicPensumCourse | null = null;
     for (const sec of group.sections) {
       const key = sec.subjectCourse.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -458,8 +483,8 @@ export default function SchedulePlanner() {
     for (let i = 1; i <= 9; i++) counts[`sem_${i}`] = 0;
 
     for (const g of groupedCourses) {
+      const info = resolveGroupPensumInfo(g);
       if (g.bucket === 'pensum_civil' && g.semester) {
-        const info = resolveGroupPensumInfo(g);
         if (info.status === 'available') {
           counts.eligible_for_me += 1;
         }
@@ -469,13 +494,16 @@ export default function SchedulePlanner() {
         counts[`sem_${g.semester}`] = (counts[`sem_${g.semester}`] || 0) + 1;
         counts.all_civil += 1;
       } else {
+        if (pensumFilterActive && info.status === 'approved') {
+          continue;
+        }
         counts[g.bucket] = (counts[g.bucket] || 0) + 1;
       }
     }
     return counts;
   }, [groupedCourses, pensumFilterActive, studentPensum]);
 
-  // Filtrado de grupos según pestaña + búsqueda + toggles + Pensum (separa bloqueadas por prerrequisito)
+  // Filtrado de grupos según pestaña + búsqueda + toggles + Pensum (separa bloqueadas por prerrequisito en TODAS las pestañas)
   const { filteredGroups, lockedGroupsForView, hiddenApprovedCount } = useMemo(() => {
     const q = searchQuery
       .trim()
@@ -507,7 +535,7 @@ export default function SchedulePlanner() {
 
     for (const g of inScope) {
       const info = resolveGroupPensumInfo(g);
-      if (pensumFilterActive && g.bucket === 'pensum_civil') {
+      if (pensumFilterActive && info.pensumCourse) {
         if (info.status === 'approved') {
           approvedHidden++;
           continue;
@@ -1127,9 +1155,11 @@ export default function SchedulePlanner() {
         {mainView === 'pensum' ? (
           <InteractivePensum
             approvedCourseIds={approvedCourseIds}
+            darkMode={darkMode}
             onChangeApproved={(next) => {
               persistApprovedPensum(next);
-              if (next.length > 0 && activeTab === 'sem_1') {
+              if (next.length > 0) {
+                setFilterByPensum(true);
                 setActiveTab('eligible_for_me');
               }
             }}
@@ -1715,36 +1745,67 @@ export default function SchedulePlanner() {
                 </button>
               )}
 
-              {/* Selector de Semestres 1 a 9 (Plan de Estudios Civil 2019) */}
+              {/* Selector de Semestres 1 a 9 (oculta semestres ya 100% cursados cuando Mi Pensum está activo) */}
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 block mb-1.5">
-                  Pensum Ingeniería Civil por Semestre
+                  {pensumFilterActive
+                    ? 'Semestres con materias pendientes por cursar'
+                    : 'Pensum Ingeniería Civil por Semestre'}
                 </span>
-                <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-3 gap-1">
-                  {SEMESTER_TABS.map((tab) => {
-                    const isActive = !searchQuery && activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery('');
-                          setActiveTab(tab.id);
-                        }}
-                        className={`cursor-pointer px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all border flex items-center justify-between ${
-                          isActive
-                            ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-500 shadow-xs'
-                            : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
-                        }`}
-                      >
-                        <span>{tab.label}</span>
-                        <span className={`text-[9px] font-mono ${isActive ? 'text-emerald-300 dark:text-white/90' : 'text-slate-400'}`}>
-                          {tabCounts[tab.id] || 0}
-                        </span>
-                      </button>
+                {(() => {
+                  const completedSems: string[] = [];
+                  const visibleTabs = SEMESTER_TABS.filter((tab) => {
+                    if (!pensumFilterActive || !tab.semNum) return true;
+                    const semSum = studentPensum.semesterSummaries.find((s) => s.meta.semester === tab.semNum);
+                    const isFullyApproved = Boolean(
+                      semSum && semSum.totalCourses > 0 && semSum.approvedCourses === semSum.totalCourses
                     );
-                  })}
-                </div>
+                    if (isFullyApproved) {
+                      completedSems.push(tab.label);
+                      return false;
+                    }
+                    // Si el semestre no tiene ninguna materia habilitada ahora (todas bloqueadas o aprobadas) y no es Sem 9, ocultarlo también si 0 disponibles
+                    if (tab.semNum <= 8 && (tabCounts[tab.id] || 0) === 0) {
+                      return false;
+                    }
+                    return true;
+                  });
+
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-3 gap-1">
+                        {visibleTabs.map((tab) => {
+                          const isActive = !searchQuery && activeTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => {
+                                setSearchQuery('');
+                                setActiveTab(tab.id);
+                              }}
+                              className={`cursor-pointer px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all border flex items-center justify-between ${
+                                isActive
+                                  ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-500 shadow-xs'
+                                  : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                              }`}
+                            >
+                              <span>{tab.label}</span>
+                              <span className={`text-[9px] font-mono ${isActive ? 'text-emerald-300 dark:text-white/90' : 'text-slate-400'}`}>
+                                {tabCounts[tab.id] || 0}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {completedSems.length > 0 && (
+                        <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold px-2 py-1 rounded-lg bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50">
+                          ✓ Semestres cursados ocultos: {completedSems.join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Categorías Adicionales */}

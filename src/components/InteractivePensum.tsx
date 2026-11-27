@@ -3,12 +3,14 @@ import {
   ArrowRight,
   CheckCircle2,
   GitBranch,
-  GraduationCap,
-  Info,
   Lock,
+  Maximize2,
+  Minimize2,
   RotateCcw,
+  Search,
   Sparkles,
   Unlock,
+  X,
 } from 'lucide-react';
 import {
   evaluateStudentPensum,
@@ -18,24 +20,112 @@ import {
   PENSUM_CYCLES,
   PENSUM_SEMESTERS,
   PUBLIC_PENSUM_COURSES,
+  type PensumCycleId,
   type PublicPensumCourse,
 } from '../data/pensumCivil2019';
 
+type FilterMode = 'all' | 'approved' | 'available' | 'locked';
+
+const CYCLE_STYLE_LIGHT: Record<
+  PensumCycleId,
+  { band: string; cardBg: string; headerBg: string; border: string; badge: string }
+> = {
+  humanista: {
+    band: 'bg-[#8EC5E8] text-[#0F172A] border-[#1E293B]',
+    cardBg: 'bg-[#C4E3F7]',
+    headerBg: 'bg-[#8EC5E8]',
+    border: 'border-[#1E293B]',
+    badge: 'bg-[#0369A1] text-[#FFFFFF]',
+  },
+  disciplinar: {
+    band: 'bg-[#CFA0F5] text-[#0F172A] border-[#1E293B]',
+    cardBg: 'bg-[#E4C9FB]',
+    headerBg: 'bg-[#CFA0F5]',
+    border: 'border-[#1E293B]',
+    badge: 'bg-[#6B21A8] text-[#FFFFFF]',
+  },
+  profesional: {
+    band: 'bg-[#FFF58A] text-[#0F172A] border-[#1E293B]',
+    cardBg: 'bg-[#FFFBC7]',
+    headerBg: 'bg-[#FFF270]',
+    border: 'border-[#1E293B]',
+    badge: 'bg-[#92400E] text-[#FFFFFF]',
+  },
+  integracion: {
+    band: 'bg-[#92D050] text-[#0F172A] border-[#1E293B]',
+    cardBg: 'bg-[#BEE68F]',
+    headerBg: 'bg-[#92D050]',
+    border: 'border-[#1E293B]',
+    badge: 'bg-[#3F6212] text-[#FFFFFF]',
+  },
+};
+
+const CYCLE_STYLE_DARK: Record<
+  PensumCycleId,
+  { band: string; cardBg: string; headerBg: string; border: string; badge: string }
+> = {
+  humanista: {
+    band: 'bg-[#0C4A6E] text-[#F0F9FF] border-[#38BDF8]/50',
+    cardBg: 'bg-[#082F49]',
+    headerBg: 'bg-[#0C4A6E]',
+    border: 'border-[#38BDF8]/40',
+    badge: 'bg-[#38BDF8] text-[#082F49]',
+  },
+  disciplinar: {
+    band: 'bg-[#581C87] text-[#FAF5FF] border-[#C084FC]/50',
+    cardBg: 'bg-[#3B0764]',
+    headerBg: 'bg-[#581C87]',
+    border: 'border-[#C084FC]/40',
+    badge: 'bg-[#C084FC] text-[#1E1B4B]',
+  },
+  profesional: {
+    band: 'bg-[#78350F] text-[#FFFBEB] border-[#FBBF24]/50',
+    cardBg: 'bg-[#451A03]',
+    headerBg: 'bg-[#78350F]',
+    border: 'border-[#FBBF24]/40',
+    badge: 'bg-[#FBBF24] text-[#451A03]',
+  },
+  integracion: {
+    band: 'bg-[#365314] text-[#F7FEE7] border-[#A3E635]/50',
+    cardBg: 'bg-[#1A2E05]',
+    headerBg: 'bg-[#365314]',
+    border: 'border-[#A3E635]/40',
+    badge: 'bg-[#A3E635] text-[#1A2E05]',
+  },
+};
+
 interface InteractivePensumProps {
   approvedCourseIds: number[];
+  darkMode: boolean;
   onChangeApproved: (next: number[]) => void;
   onGoToSchedule: () => void;
 }
 
 export default function InteractivePensum({
   approvedCourseIds,
+  darkMode,
   onChangeApproved,
   onGoToSchedule,
 }: InteractivePensumProps) {
   const [cascadePrereqs, setCascadePrereqs] = useState(true);
+  const [sheetTheme, setSheetTheme] = useState<'official_pdf' | 'dark_studio'>('official_pdf');
+  const [compactFit, setCompactFit] = useState(true);
+  const [filterMode, setFilterMode] = useState<FilterMode>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [hoveredS, setHoveredS] = useState<number | null>(null);
 
+  const isLightSheet = sheetTheme === 'official_pdf' && !darkMode ? true : sheetTheme === 'official_pdf';
+  const palette = isLightSheet ? CYCLE_STYLE_LIGHT : CYCLE_STYLE_DARK;
+
   const state = useMemo(() => evaluateStudentPensum(approvedCourseIds), [approvedCourseIds]);
+
+  const gridMap = useMemo(() => {
+    const m = new Map<string, PublicPensumCourse>();
+    for (const c of PUBLIC_PENSUM_COURSES) {
+      m.set(`${c.row}-${c.semester}`, c);
+    }
+    return m;
+  }, []);
 
   const hoveredRelations = useMemo(() => {
     if (hoveredS === null) return { ancestors: new Set<number>(), descendants: new Set<number>() };
@@ -52,24 +142,19 @@ export default function InteractivePensum({
     if (wasApproved) {
       next.delete(course.s);
       if (cascadePrereqs) {
-        // Si desmarca una materia, también desmarca las que dependían de ella
-        for (const desc of getAllDescendants(course.s)) {
-          next.delete(desc);
-        }
+        for (const desc of getAllDescendants(course.s)) next.delete(desc);
       }
     } else {
       next.add(course.s);
       if (cascadePrereqs) {
-        // Si marca p. ej. Vías II, aprueba automáticamente toda su cadena anterior (Vías I -> Top II -> Top I -> Dibujo)
-        for (const anc of getAllAncestors(course.s)) {
-          next.add(anc);
-        }
+        for (const anc of getAllAncestors(course.s)) next.add(anc);
       }
     }
 
     onChangeApproved(Array.from(next).sort((a, b) => a - b));
   };
 
+  // Marca TODAS las materias desde Semestre 1 hasta Semestre maxSem (incluyendo CBFH sin prerrequisito)
   const handleMarkUpToSemester = (maxSem: number) => {
     const next = new Set<number>();
     for (const c of PUBLIC_PENSUM_COURSES) {
@@ -78,57 +163,70 @@ export default function InteractivePensum({
     onChangeApproved(Array.from(next).sort((a, b) => a - b));
   };
 
-  const handleToggleEntireSemester = (sem: number) => {
+  // Al hacer clic en la cabecera romana I..IX: si está incompleto marca ese semestre (+ todos los anteriores si cascada está activa); si ya está completo lo desmarca
+  const handleToggleSemesterColumn = (sem: number) => {
     const semCourses = PUBLIC_PENSUM_COURSES.filter((c) => c.semester === sem);
     const allMarked = semCourses.every((c) => state.approvedSet.has(c.s));
     const next = new Set(approvedCourseIds);
 
     if (allMarked) {
-      for (const c of semCourses) {
-        next.delete(c.s);
-        if (cascadePrereqs) {
-          for (const d of getAllDescendants(c.s)) next.delete(d);
+      for (const c of PUBLIC_PENSUM_COURSES) {
+        if (c.semester === sem || (cascadePrereqs && c.semester > sem)) {
+          next.delete(c.s);
         }
       }
     } else {
-      for (const c of semCourses) {
-        next.add(c.s);
-        if (cascadePrereqs) {
-          for (const a of getAllAncestors(c.s)) next.add(a);
+      for (const c of PUBLIC_PENSUM_COURSES) {
+        if (c.semester === sem || (cascadePrereqs && c.semester < sem)) {
+          next.add(c.s);
         }
       }
     }
     onChangeApproved(Array.from(next).sort((a, b) => a - b));
   };
 
-  const coursesBySem = useMemo(() => {
-    const map: Record<number, PublicPensumCourse[]> = {};
-    for (let s = 1; s <= 9; s++) {
-      map[s] = PUBLIC_PENSUM_COURSES.filter((c) => c.semester === s).sort((a, b) => a.row - b.row);
-    }
-    return map;
-  }, []);
+  const normalizedQuery = searchQuery
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
 
-  const cycleById = useMemo(() => Object.fromEntries(PENSUM_CYCLES.map((c) => [c.id, c])), []);
+  const matchesFilter = (c: PublicPensumCourse): boolean => {
+    const st = state.statusByS[c.s];
+    if (filterMode === 'approved' && st !== 'approved') return false;
+    if (filterMode === 'available' && st !== 'available') return false;
+    if (filterMode === 'locked' && st !== 'locked') return false;
+    if (normalizedQuery) {
+      const hay = `${c.name} ${c.pdfCode} #${c.s} ${c.sigaaCodes.join(' ')}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return hay.includes(normalizedQuery);
+    }
+    return true;
+  };
+
   const saberProMissing = Math.max(0, state.saberProThreshold - state.approvedCredits);
 
   return (
     <div className="space-y-4">
-      {/* Banner principal de avance & controles rápidos */}
-      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1 max-w-2xl">
+      {/* BARRA SUPERIOR DE INSTRUCCIÓN Y ATAJOS RÁPIDOS */}
+      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                <GraduationCap className="w-4 h-4" />
-                Paso 1 · Marca qué materias ya cursaste (Plan Civil 2019)
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                Plan de Estudios 2019 · Ingeniería Civil UPB Montería
               </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                Se guarda solo en tu navegador
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                Paso 1: Marca qué materias ya cursaste
               </span>
             </div>
+            <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
+              Pensum Ingeniería Civil — Plan 2019
+            </h2>
             <p className="text-xs text-slate-600 dark:text-slate-300">
-              Haz clic sobre las materias que ya aprobaste. Con el <strong>modo cascada activo</strong>, si marcas por ejemplo <strong>Vías II</strong>, automáticamente se marcan sus prerrequisitos anteriores (<em>Vías I → Topografía II → Topografía I → Dibujo</em>) y al pasar a <strong>Armar Horario</strong> solo verás tus materias habilitadas.
+              Haz clic en cada materia que ya aprobaste (o pulsa en un número romano <strong>I–IX</strong> para marcar hasta ese semestre). Al pasar a <strong>Armar Horario</strong>, desaparecerán todas tus materias ya cursadas y quedarán bloqueadas las que no cumplan prerrequisitos.
             </p>
           </div>
 
@@ -137,75 +235,18 @@ export default function InteractivePensum({
             onClick={onGoToSchedule}
             className="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-all shrink-0"
           >
-            <span>Armar Horario ({state.availableCount} habilitadas)</span>
+            <span>Ir a Armar Horario ({state.availableCount} habilitadas)</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
 
-        {/* KPIs de progreso */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/50">
-            <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 block">
-              Créditos Aprobados
-            </span>
-            <div className="flex items-baseline gap-1.5 mt-0.5">
-              <span className="text-xl font-black font-mono text-emerald-800 dark:text-emerald-200 tabular-nums">
-                {state.approvedCredits}
-              </span>
-              <span className="text-xs font-mono text-slate-500 dark:text-slate-400">/ {state.totalCredits} cr ({state.progressPct}%)</span>
-            </div>
-            <div className="w-full h-1.5 rounded-full bg-emerald-200/70 dark:bg-emerald-900/50 mt-1.5 overflow-hidden">
-              <div
-                className="h-full bg-emerald-600 dark:bg-emerald-400 transition-all duration-300"
-                style={{ width: `${state.progressPct}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/50">
-            <span className="text-[10px] font-bold uppercase text-sky-700 dark:text-sky-400 block">
-              Disponibles para Cursar
-            </span>
-            <div className="text-xl font-black font-mono text-sky-800 dark:text-sky-200 mt-0.5 tabular-nums">
-              {state.availableCount} <span className="text-xs font-sans font-semibold text-slate-500 dark:text-slate-400">materias</span>
-            </div>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">
-              Prerrequisitos cumplidos al 100%
-            </span>
-          </div>
-
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-            <span className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 block">
-              Bloqueadas por Prerreq.
-            </span>
-            <div className="text-xl font-black font-mono text-slate-800 dark:text-slate-200 mt-0.5 tabular-nums">
-              {state.lockedCount} <span className="text-xs font-sans font-semibold text-slate-500 dark:text-slate-400">materias</span>
-            </div>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">
-              Se ocultan/bloquean en el horario
-            </span>
-          </div>
-
-          <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/50">
-            <span className="text-[10px] font-bold uppercase text-indigo-700 dark:text-indigo-400 block">
-              Meta Saber Pro (75%)
-            </span>
-            <div className="text-xl font-black font-mono text-indigo-800 dark:text-indigo-200 mt-0.5 tabular-nums">
-              {saberProMissing === 0 ? '✅ Habilitado' : `Faltan ${saberProMissing} cr`}
-            </div>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">
-              Requisito oficial: {state.saberProThreshold} créditos
-            </span>
-          </div>
-        </div>
-
-        {/* Barra de atajos rápidos por semestre + toggle cascada */}
+        {/* Atajos rápidos por semestre + cascada + búsqueda + tema hoja PDF */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/80 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mr-1 inline-flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" /> Atajo rápido (ya aprobé todo hasta):
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 inline-flex items-center gap-1 mr-1">
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" /> Ya cursé todo hasta:
             </span>
-            {[1, 2, 3, 4, 5, 6, 7].map((sem) => (
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
               <button
                 key={sem}
                 type="button"
@@ -215,10 +256,18 @@ export default function InteractivePensum({
                 Sem {sem}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => onChangeApproved([])}
+              className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 transition-colors"
+              title="Desmarcar todas las materias"
+            >
+              <RotateCcw className="w-3 h-3" /> Limpiar
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
               <input
                 type="checkbox"
                 checked={cascadePrereqs}
@@ -226,174 +275,600 @@ export default function InteractivePensum({
                 className="accent-emerald-600"
               />
               <GitBranch className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Auto-marcar prerrequisitos (cascada)</span>
+              <span>Cascada automática</span>
             </label>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar materia, código o #S..."
+                className="w-48 pl-8 pr-6 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none focus:border-emerald-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="cursor-pointer absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
 
             <button
               type="button"
-              onClick={() => onChangeApproved([])}
-              className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/70 transition-colors"
+              onClick={() => setSheetTheme((t) => (t === 'official_pdf' ? 'dark_studio' : 'official_pdf'))}
+              className="cursor-pointer px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Limpiar todo</span>
+              {isLightSheet ? 'Hoja Oficial PDF' : 'Modo Oscuro'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCompactFit((v) => !v)}
+              className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
+            >
+              {compactFit ? <Maximize2 className="w-3 h-3" /> : <Minimize2 className="w-3 h-3" />}
+              <span>{compactFit ? 'Ampliar' : 'Compactar'}</span>
             </button>
           </div>
         </div>
 
-        {/* Leyenda visual */}
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-slate-300">
-          <span className="inline-flex items-center gap-1.5 font-semibold">
-            <span className="w-3 h-3 rounded bg-emerald-600 inline-block" /> Aprobada (oculta en horario)
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-semibold">
-            <span className="w-3 h-3 rounded bg-sky-500/20 border border-sky-500 inline-block" /> Habilitada para matricular
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-semibold">
-            <span className="w-3 h-3 rounded bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 inline-block" /> Bloqueada por prerrequisito
-          </span>
-          <span className="inline-flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400 ml-auto">
-            <Info className="w-3.5 h-3.5" /> Pasa el cursor sobre cualquier materia para ver sus prerrequisitos y qué desbloquea
+        {/* Filtros de estado rápido */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['all', `Todas (${PUBLIC_PENSUM_COURSES.length})`],
+                ['approved', `Aprobadas (${state.approvedCount})`],
+                ['available', `Disponibles (${state.availableCount})`],
+                ['locked', `Bloqueadas (${state.lockedCount})`],
+              ] as Array<[FilterMode, string]>
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setFilterMode(mode)}
+                className={`cursor-pointer px-2.5 py-1 rounded-lg font-bold border transition-colors ${
+                  filterMode === mode
+                    ? 'bg-emerald-600 text-white border-emerald-500'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            Pasa el mouse sobre una materia para ver <strong>REQ</strong> (prerrequisitos) y <strong>ABRE</strong> (qué desbloquea)
           </span>
         </div>
       </section>
 
-      {/* MALLA CURRICULAR INTERACTIVA (9 SEMESTRES) */}
-      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 shadow-xs overflow-x-auto">
-        <div className="grid grid-cols-9 gap-2.5 min-w-[1180px]">
-          {PENSUM_SEMESTERS.map((semMeta) => {
-            const semCourses = coursesBySem[semMeta.semester] || [];
-            const semApproved = semCourses.filter((c) => state.approvedSet.has(c.s)).length;
-            const allSemApproved = semCourses.length > 0 && semApproved === semCourses.length;
+      {/* ===================================================================== */}
+      {/* DOCUMENTO OFICIAL INTERACTIVO (RÉPLICA EXACTA 1:1 DEL PDF UPB 2019)   */}
+      {/* ===================================================================== */}
+      <div
+        className={`rounded-3xl border shadow-md overflow-hidden transition-colors ${
+          isLightSheet
+            ? 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A]'
+            : 'bg-[#0D1017] border-white/10 text-[#F1F5F9]'
+        }`}
+      >
+        {/* Cabecera Oficial del Documento UPB */}
+        <div
+          className={`px-5 py-3.5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            isLightSheet
+              ? 'bg-[#F8FAFC] border-[#CBD5E1] text-[#0F172A]'
+              : 'bg-[#111827] border-white/10 text-[#F8FAFC]'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-700 via-amber-500 to-rose-900 flex items-center justify-center text-white font-black text-xs shadow-sm shrink-0">
+              UPB
+            </div>
+            <div>
+              <div
+                className={`text-[11px] font-bold tracking-wider uppercase ${
+                  isLightSheet ? 'text-[#334155]' : 'text-[#CBD5E1]'
+                }`}
+              >
+                Universidad Pontificia Bolivariana — Seccional Montería
+              </div>
+              <div
+                className={`text-sm sm:text-base font-extrabold tracking-tight ${
+                  isLightSheet ? 'text-[#0F172A]' : 'text-[#FFFFFF]'
+                }`}
+              >
+                FACULTAD DE INGENIERÍA CIVIL · PLAN DE ESTUDIOS 2019
+              </div>
+            </div>
+          </div>
 
-            return (
-              <div key={semMeta.semester} className="flex flex-col gap-2">
-                {/* Encabezado de columna del semestre (clicable para marcar/desmarcar semestre entero) */}
-                <button
-                  type="button"
-                  onClick={() => handleToggleEntireSemester(semMeta.semester)}
-                  title={`Clic para ${allSemApproved ? 'desmarcar' : 'marcar'} todo Semestre ${semMeta.roman}`}
-                  className={`cursor-pointer p-2 rounded-xl border text-left transition-all ${
-                    allSemApproved
-                      ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                      : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-black">Sem {semMeta.roman}</span>
-                    <span
-                      className={`text-[10px] font-mono font-bold ${
-                        allSemApproved ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'
+          {/* Leyenda de estados */}
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#059669] text-[#FFFFFF]">
+              <CheckCircle2 className="w-3 h-3" /> Aprobada
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0284C7] text-[#FFFFFF]">
+              <Unlock className="w-3 h-3" /> Disponible
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#475569] text-[#FFFFFF]">
+              <Lock className="w-3 h-3" /> Bloqueada
+            </span>
+          </div>
+        </div>
+
+        {/* Matriz 9 Semestres × 16 Filas exactas del PDF */}
+        <div className="overflow-x-auto p-3 sm:p-4">
+          <div className={compactFit ? 'min-w-[1080px] w-full' : 'min-w-[1380px] w-full'}>
+            {/* Cabecera de Columnas: CAPACIDADES HUMANAS Y COMPETENCIAS + I..IX */}
+            <div className="grid grid-cols-[118px_repeat(9,minmax(0,1fr))] gap-1.5 mb-2">
+              <div
+                className={`border-2 px-2 py-1.5 flex items-center justify-center text-center text-[10px] font-extrabold leading-tight uppercase ${
+                  isLightSheet
+                    ? 'border-[#1E293B] bg-[#FFFFFF] text-[#0F172A]'
+                    : 'border-[#475569] bg-[#111827] text-[#F1F5F9]'
+                }`}
+              >
+                Capacidades Humanas y Competencias
+              </div>
+
+              {state.semesterSummaries.map((semSum) => {
+                const { meta } = semSum;
+                const completedAll = semSum.approvedCourses === semSum.totalCourses && semSum.totalCourses > 0;
+                const pct = Math.round((semSum.approvedCredits / meta.cr) * 100);
+                return (
+                  <button
+                    key={`sem-hdr-${meta.semester}`}
+                    type="button"
+                    onClick={() => handleToggleSemesterColumn(meta.semester)}
+                    title={`Clic para ${completedAll ? 'desmarcar' : 'marcar como cursado'} Semestre ${meta.roman}${cascadePrereqs ? ' (y anteriores)' : ''}`}
+                    className="cursor-pointer flex flex-col gap-1 text-left group"
+                  >
+                    {/* Caja Número Romano */}
+                    <div
+                      className={`border-2 text-center py-0.5 font-extrabold text-xs tracking-wide relative transition-colors ${
+                        completedAll
+                          ? 'border-[#059669] bg-[#D1FAE5] text-[#065F46]'
+                          : isLightSheet
+                            ? 'border-[#1E293B] bg-[#FFFFFF] group-hover:bg-[#F1F5F9] text-[#0F172A]'
+                            : 'border-[#475569] bg-[#111827] group-hover:bg-[#1E293B] text-[#FFFFFF]'
                       }`}
                     >
-                      {semMeta.credits} cr
-                    </span>
-                  </div>
-                  <div className="text-[10px] mt-0.5 opacity-85">
-                    {semApproved}/{semCourses.length} cursadas
-                  </div>
-                </button>
+                      <span>{meta.roman}</span>
+                      {completedAll && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] absolute right-1 top-1/2 -translate-y-1/2" />
+                      )}
+                    </div>
 
-                {/* Tarjetas de materias del semestre */}
-                <div className="space-y-2">
-                  {semCourses.map((course) => {
-                    const status = state.statusByS[course.s];
-                    const missing = state.unmetPrereqsByS[course.s] || [];
-                    const cycle = cycleById[course.cycle];
-                    const isHovered = hoveredS === course.s;
-                    const isAncestorOfHover = hoveredRelations.ancestors.has(course.s);
-                    const isDescendantOfHover = hoveredRelations.descendants.has(course.s);
+                    {/* Caja HP | HI | Cr en rojo (exacta del PDF) */}
+                    <div
+                      className={`grid grid-cols-3 border text-center text-[10px] font-extrabold tabular-nums ${
+                        isLightSheet
+                          ? 'border-[#1E293B] bg-[#FFFFFF] text-[#BE123C]'
+                          : 'border-[#475569] bg-[#111827] text-[#FB7185]'
+                      }`}
+                    >
+                      <div className="border-r border-current/30 py-0.5" title="Horas Presenciales">
+                        {meta.hp}
+                      </div>
+                      <div className="border-r border-current/30 py-0.5" title="Horas Independientes">
+                        {meta.hi}
+                      </div>
+                      <div className="py-0.5" title="Créditos del semestre">
+                        {meta.cr}
+                      </div>
+                    </div>
 
-                    let cardStyle = '';
-                    if (status === 'approved') {
-                      cardStyle =
-                        'bg-emerald-600 text-white border-emerald-500 shadow-xs hover:bg-emerald-700';
-                    } else if (status === 'available') {
-                      cardStyle =
-                        'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-sky-400/80 dark:border-sky-500/60 ring-1 ring-sky-400/20 hover:border-emerald-500';
-                    } else {
-                      cardStyle =
-                        'bg-slate-100/80 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700/80 hover:border-slate-400 opacity-80';
-                    }
-
-                    const highlightRing = isHovered
-                      ? 'ring-2 ring-indigo-500 scale-[1.02] z-10'
-                      : isAncestorOfHover
-                        ? 'ring-2 ring-amber-400'
-                        : isDescendantOfHover
-                          ? 'ring-2 ring-emerald-400'
-                          : '';
-
-                    const prereqNames = course.prereqs
-                      .map((p) => PENSUM_BY_S[p]?.name)
-                      .filter(Boolean)
-                      .join(', ');
-
-                    return (
-                      <button
-                        key={course.s}
-                        type="button"
-                        onClick={() => handleToggleCourse(course)}
-                        onMouseEnter={() => setHoveredS(course.s)}
-                        onMouseLeave={() => setHoveredS(null)}
-                        title={
-                          status === 'approved'
-                            ? `${course.name} (Aprobada) — Clic para desmarcar`
-                            : missing.length > 0
-                              ? `${course.name} — Prerrequisitos faltantes: ${missing.map((m) => m.name).join(', ')}. Clic si ya la cursaste (auto-aprueba su cadena).`
-                              : `${course.name} (Habilitada) — Clic para marcar como aprobada`
-                        }
-                        className={`cursor-pointer w-full text-left p-2 rounded-xl border transition-all relative flex flex-col gap-1 ${cardStyle} ${highlightRing}`}
+                    {/* Barra viva de avance por semestre */}
+                    <div className="flex items-center gap-1 px-0.5">
+                      <div
+                        className={`flex-1 h-1.5 rounded-full overflow-hidden ${
+                          isLightSheet ? 'bg-[#E2E8F0]' : 'bg-[#1E293B]'
+                        }`}
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                              status === 'approved'
-                                ? 'bg-white/20 text-white'
-                                : `${cycle.accentBg} ${cycle.accentText}`
-                            }`}
-                          >
-                            {course.credits} cr
-                          </span>
-                          {status === 'approved' ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
-                          ) : status === 'available' ? (
-                            <Unlock className="w-3 h-3 text-sky-500 shrink-0" />
-                          ) : (
-                            <Lock className="w-3 h-3 text-slate-400 shrink-0" />
-                          )}
-                        </div>
-
-                        <div className="text-[11px] font-extrabold leading-tight">
-                          {course.name}
-                        </div>
-
                         <div
-                          className={`text-[9px] font-mono ${
-                            status === 'approved' ? 'text-emerald-100' : 'text-slate-400 dark:text-slate-500'
+                          className={`h-full transition-all duration-300 ${
+                            completedAll ? 'bg-[#10B981]' : 'bg-[#0EA5E9]'
+                          }`}
+                          style={{ width: `${Math.min(100, pct)}%` }}
+                        />
+                      </div>
+                      <span
+                        className={`text-[9px] font-mono font-bold tabular-nums ${
+                          completedAll
+                            ? isLightSheet
+                              ? 'text-[#047857]'
+                              : 'text-[#34D399]'
+                            : isLightSheet
+                              ? 'text-[#334155]'
+                              : 'text-[#94A3B8]'
+                        }`}
+                      >
+                        {semSum.approvedCredits}/{meta.cr}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 4 BANDAS DE CICLOS (exactas al PDF: filas 1, 2-8, 9-14, 15-16) */}
+            <div className="space-y-2">
+              {PENSUM_CYCLES.map((cycle) => {
+                const cycleSummary = state.cycleSummaries.find((s) => s.meta.id === cycle.id)!;
+                const rows: number[] = [];
+                for (let r = cycle.rowStart; r <= cycle.rowEnd; r++) rows.push(r);
+                const cStyle = palette[cycle.id];
+
+                return (
+                  <div
+                    key={`cycle-${cycle.id}`}
+                    className="grid grid-cols-[118px_1fr] gap-1.5 items-stretch"
+                  >
+                    {/* Banda izquierda del Ciclo */}
+                    <div
+                      className={`border-2 px-2 py-2 flex flex-col items-center justify-center text-center gap-1.5 ${cStyle.band}`}
+                    >
+                      <span className="text-[10px] font-extrabold leading-snug uppercase tracking-tight">
+                        {cycle.label}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-extrabold tabular-nums ${cStyle.badge}`}
+                      >
+                        {cycleSummary.approvedCredits}/{cycleSummary.totalCredits} cr
+                      </span>
+                    </div>
+
+                    {/* Filas exactas de materias dentro del ciclo */}
+                    <div className="space-y-1.5">
+                      {rows.map((rowNum) => (
+                        <div
+                          key={`row-${cycle.id}-${rowNum}`}
+                          className="grid grid-cols-9 gap-1.5 items-stretch"
+                        >
+                          {PENSUM_SEMESTERS.map((sem) => {
+                            const course = gridMap.get(`${rowNum}-${sem.semester}`);
+                            if (!course) {
+                              return (
+                                <div
+                                  key={`empty-${rowNum}-${sem.semester}`}
+                                  className={compactFit ? 'min-h-[68px]' : 'min-h-[80px]'}
+                                />
+                              );
+                            }
+
+                            const status = state.statusByS[course.s];
+                            const missing = state.unmetPrereqsByS[course.s] || [];
+                            const isHovered = hoveredS === course.s;
+                            const isAncestor = hoveredRelations.ancestors.has(course.s);
+                            const isDescendant = hoveredRelations.descendants.has(course.s);
+                            const passesFilter = matchesFilter(course);
+
+                            const dimForHover =
+                              hoveredS !== null && !isHovered && !isAncestor && !isDescendant;
+                            const dimmed = dimForHover || !passesFilter;
+
+                            let ringClass = '';
+                            if (isHovered) {
+                              ringClass = 'ring-2 ring-blue-600 scale-[1.03] z-20 shadow-lg';
+                            } else if (isAncestor) {
+                              ringClass = 'ring-2 ring-amber-500 z-10 shadow-md';
+                            } else if (isDescendant) {
+                              ringClass = 'ring-2 ring-emerald-500 z-10 shadow-md';
+                            } else if (status === 'approved') {
+                              ringClass = 'ring-1 ring-[#059669]';
+                            }
+
+                            const baseOpacity = dimmed
+                              ? 'opacity-30'
+                              : status === 'locked' && !isHovered && !isAncestor && !isDescendant
+                                ? 'opacity-65 hover:opacity-100'
+                                : 'opacity-100';
+
+                            const tooltip =
+                              status === 'approved'
+                                ? `${course.name} (#${course.s}) · Aprobada — Clic para desmarcar`
+                                : missing.length > 0
+                                  ? `${course.name} (#${course.s}) · Falta aprobar: ${missing.map((m) => m.name).join(', ')}. Clic si ya la cursaste.`
+                                  : `${course.name} (#${course.s}) · Disponible — Clic para marcar como aprobada`;
+
+                            return (
+                              <button
+                                key={`course-${course.s}`}
+                                type="button"
+                                onMouseEnter={() => setHoveredS(course.s)}
+                                onMouseLeave={() => setHoveredS((prev) => (prev === course.s ? null : prev))}
+                                onClick={() => handleToggleCourse(course)}
+                                title={tooltip}
+                                className={`cursor-pointer group relative text-left flex flex-col justify-between border transition-all duration-150 select-none ${cStyle.border} ${cStyle.cardBg} ${ringClass} ${baseOpacity} ${
+                                  compactFit ? 'min-h-[70px]' : 'min-h-[82px]'
+                                }`}
+                              >
+                                {isAncestor && (
+                                  <span className="absolute -top-2 -left-1 z-30 px-1 rounded bg-amber-500 text-slate-950 text-[8px] font-extrabold uppercase shadow-xs">
+                                    REQ
+                                  </span>
+                                )}
+                                {isDescendant && (
+                                  <span className="absolute -top-2 -right-1 z-30 px-1 rounded bg-emerald-500 text-slate-950 text-[8px] font-extrabold uppercase shadow-xs">
+                                    ABRE
+                                  </span>
+                                )}
+
+                                {/* Barra superior 4 celdas idéntica al PDF: HP | HI | Cr | S */}
+                                <div
+                                  className={`grid grid-cols-4 border-b text-center font-mono tabular-nums ${
+                                    isLightSheet
+                                      ? 'border-[#1E293B] text-[#0F172A]'
+                                      : 'border-white/25 text-[#F8FAFC]'
+                                  } ${cStyle.headerBg} ${compactFit ? 'text-[9px]' : 'text-[10px]'}`}
+                                >
+                                  <span className="border-r border-current/25 py-0.5">{course.hp}</span>
+                                  <span className="border-r border-current/25 py-0.5">{course.hi}</span>
+                                  <span className="border-r border-current/25 py-0.5 font-bold">{course.credits}</span>
+                                  <span className="py-0.5 font-extrabold">{course.s}</span>
+                                </div>
+
+                                {/* Cuerpo central: Nombre + Ribbon de Estado */}
+                                <div className="px-1.5 py-1 flex-1 flex flex-col items-center justify-center text-center gap-0.5">
+                                  <span
+                                    className={`font-bold leading-[1.12] line-clamp-2 ${
+                                      isLightSheet ? 'text-[#0F172A]' : 'text-[#F8FAFC]'
+                                    } ${compactFit ? 'text-[9.5px]' : 'text-[11px]'}`}
+                                  >
+                                    {course.name}
+                                  </span>
+                                  <div className="flex items-center justify-center mt-0.5">
+                                    {status === 'approved' ? (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-xs bg-[#047857] text-[#FFFFFF] text-[9px] font-mono font-extrabold leading-tight">
+                                        <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+                                        Aprobada
+                                      </span>
+                                    ) : status === 'available' ? (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-xs bg-[#0369A1] text-[#FFFFFF] text-[9px] font-mono font-bold leading-tight">
+                                        <Unlock className="w-2.5 h-2.5 shrink-0" />
+                                        Libre
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-xs bg-[#475569] text-[#FFFFFF] text-[9px] font-mono font-bold leading-tight">
+                                        <Lock className="w-2.5 h-2.5 shrink-0" />
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Barra inferior 3 celdas idéntica al PDF: P | C | Cod */}
+                                <div
+                                  className={`grid grid-cols-[1.1fr_0.45fr_1.45fr] border-t text-center font-mono tabular-nums ${
+                                    isLightSheet
+                                      ? 'border-[#1E293B] bg-[#FFFFFF] text-[#0F172A]'
+                                      : 'border-white/25 bg-[#090D16] text-[#E2E8F0]'
+                                  } ${compactFit ? 'text-[8px]' : 'text-[9px]'}`}
+                                >
+                                  <span
+                                    className="border-r border-current/25 px-0.5 py-0.5 truncate"
+                                    title={
+                                      course.prereqs.length
+                                        ? `Prerrequisitos: ${course.prereqs.map((p) => `#${p} ${PENSUM_BY_S[p]?.name || ''}`).join(', ')}`
+                                        : 'Sin prerrequisitos'
+                                    }
+                                  >
+                                    {course.prereqs.join(',')}
+                                  </span>
+                                  <span className="border-r border-current/25 py-0.5 truncate">
+                                    {course.coreqs.join(',')}
+                                  </span>
+                                  <span className="px-0.5 py-0.5 truncate font-semibold">
+                                    {course.pdfCode}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* PIE OFICIAL DEL DOCUMENTO: CONVENCIONES + OBSERVACIONES Y REQUISITOS DE GRADO */}
+            <div
+              className={`grid grid-cols-1 lg:grid-cols-12 gap-3 mt-5 pt-4 border-t ${
+                isLightSheet ? 'border-[#CBD5E1]' : 'border-[#1E293B]'
+              }`}
+            >
+              {/* CONVENCIONES */}
+              <div
+                className={`lg:col-span-7 border-2 p-3 ${
+                  isLightSheet
+                    ? 'border-[#1E293B] bg-[#FFFFFF] text-[#0F172A]'
+                    : 'border-[#334155] bg-[#111827] text-[#F1F5F9]'
+                }`}
+              >
+                <div className="text-center text-xs font-extrabold uppercase tracking-wider mb-2.5">
+                  CONVENCIONES
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+                  <div className="md:col-span-4 space-y-1.5 text-[10px]">
+                    <div
+                      className={`border font-mono ${
+                        isLightSheet ? 'border-[#1E293B]' : 'border-[#475569]'
+                      }`}
+                    >
+                      <div className="grid grid-cols-4 border-b border-current/40 text-center font-bold">
+                        <span className="border-r border-current/40 py-0.5">HP</span>
+                        <span className="border-r border-current/40 py-0.5">HI</span>
+                        <span className="border-r border-current/40 py-0.5">Cr.</span>
+                        <span className="py-0.5">S</span>
+                      </div>
+                      <div className="text-center py-1 font-extrabold">CURSO</div>
+                      <div className="grid grid-cols-4 border-t border-current/40 text-center font-bold">
+                        <span className="border-r border-current/40 py-0.5">P</span>
+                        <span className="border-r border-current/40 py-0.5">C</span>
+                        <span className="col-span-2 py-0.5">Cod</span>
+                      </div>
+                    </div>
+                    <div className="space-y-0.5 leading-tight opacity-90">
+                      <div><strong>HP:</strong> Horas Presenciales</div>
+                      <div><strong>HI:</strong> Horas Independientes</div>
+                      <div><strong>Cr.:</strong> Créditos</div>
+                      <div><strong>S:</strong> Consecutivo</div>
+                      <div><strong>P:</strong> Prerrequisito</div>
+                      <div><strong>C:</strong> Correquisito</div>
+                      <div><strong>Cod:</strong> Código Curso</div>
+                    </div>
+                  </div>
+
+                  <div className="md:col-span-8">
+                    <table className="w-full text-[11px] border-collapse">
+                      <thead>
+                        <tr
+                          className={
+                            isLightSheet
+                              ? 'bg-[#F1F5F9] border border-[#1E293B] text-[#0F172A]'
+                              : 'bg-[#1E293B] border border-[#475569] text-[#F8FAFC]'
+                          }
+                        >
+                          <th className="text-left px-2 py-1 font-extrabold border-r border-current/30">
+                            Ciclos
+                          </th>
+                          <th className="text-center px-2 py-1 font-extrabold border-r border-current/30">
+                            Créditos (Aprobados / Total)
+                          </th>
+                          <th className="text-center px-2 py-1 font-extrabold">Materias</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {state.cycleSummaries.map((cs) => {
+                          const pct = Math.round((cs.approvedCredits / Math.max(1, cs.totalCredits)) * 100);
+                          return (
+                            <tr
+                              key={`tbl-cycle-${cs.meta.id}`}
+                              className={
+                                isLightSheet
+                                  ? 'border border-[#1E293B] text-[#0F172A]'
+                                  : 'border border-[#334155] text-[#F1F5F9]'
+                              }
+                            >
+                              <td className="px-2 py-1 border-r border-current/25">
+                                <div className="flex items-center gap-1.5 font-semibold">
+                                  <span
+                                    className="w-3 h-3 rounded-xs border border-[#1E293B] shrink-0"
+                                    style={{ backgroundColor: cs.meta.pdfBgHex }}
+                                  />
+                                  <span>{cs.meta.shortLabel}</span>
+                                </div>
+                              </td>
+                              <td className="px-2 py-1 border-r border-current/25">
+                                <div className="flex items-center justify-between gap-2 font-mono font-bold tabular-nums">
+                                  <span className={isLightSheet ? 'text-[#047857]' : 'text-[#34D399]'}>
+                                    {cs.approvedCredits} / {cs.totalCredits}
+                                  </span>
+                                  <span className="text-[10px] opacity-75">{pct}%</span>
+                                </div>
+                                <div
+                                  className={`h-1 w-full rounded-full overflow-hidden mt-0.5 ${
+                                    isLightSheet ? 'bg-[#E2E8F0]' : 'bg-[#1E293B]'
+                                  }`}
+                                >
+                                  <div className="h-full bg-[#10B981]" style={{ width: `${pct}%` }} />
+                                </div>
+                              </td>
+                              <td className="px-2 py-1 text-center font-mono font-bold tabular-nums">
+                                {cs.approvedCourses}/{cs.totalCourses}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        <tr
+                          className={`font-extrabold ${
+                            isLightSheet
+                              ? 'bg-[#F1F5F9] border border-[#1E293B] text-[#0F172A]'
+                              : 'bg-[#1E293B] border border-[#475569] text-[#FFFFFF]'
                           }`}
                         >
-                          {course.pdfCode}
-                        </div>
-
-                        {status === 'locked' && missing.length > 0 && (
-                          <div className="text-[9px] leading-tight text-rose-600 dark:text-rose-400 font-semibold mt-0.5">
-                            Req: {missing.map((m) => m.name).join(', ')}
-                          </div>
-                        )}
-                        {status === 'available' && prereqNames && (
-                          <div className="text-[9px] leading-tight text-emerald-700 dark:text-emerald-400 font-semibold mt-0.5">
-                            ✓ Desbloqueada
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
+                          <td className="px-2 py-1.5 border-r border-current/30">TOTALES</td>
+                          <td className="px-2 py-1.5 text-center font-mono tabular-nums border-r border-current/30">
+                            {state.approvedCredits} / {state.totalCredits} cr ({state.progressPct.toFixed(1)}%)
+                          </td>
+                          <td className="px-2 py-1.5 text-center font-mono tabular-nums">
+                            {state.approvedCount} / {PUBLIC_PENSUM_COURSES.length}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
-            );
-          })}
+
+              {/* OBSERVACIONES Y REQUISITOS DE GRADO (100% genéricos UPB) */}
+              <div
+                className={`lg:col-span-5 border-2 p-3 flex flex-col justify-between gap-2.5 ${
+                  isLightSheet
+                    ? 'border-[#1E293B] bg-[#FFFFFF] text-[#0F172A]'
+                    : 'border-[#334155] bg-[#111827] text-[#F1F5F9]'
+                }`}
+              >
+                <div>
+                  <div className="text-center text-xs font-extrabold uppercase tracking-wider mb-2">
+                    Observaciones y Requisitos de Grado
+                  </div>
+                  <ol className="list-decimal pl-4 space-y-2 text-[11px] leading-snug">
+                    <li className="flex items-start justify-between gap-2">
+                      <span>Cumplir a cabalidad con los cursos del pensum (142 créditos) y los requisitos no-pensum.</span>
+                      <span
+                        className={`shrink-0 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
+                          isLightSheet ? 'bg-[#D1FAE5] text-[#065F46]' : 'bg-[#064E3B] text-[#6EE7B7]'
+                        }`}
+                      >
+                        {state.approvedCredits}/{state.totalCredits} cr
+                      </span>
+                    </li>
+                    <li>
+                      Los cursos no-pensum son: <strong>Deportes</strong>, <strong>Informática / Ofimática</strong> y <strong>12 niveles de Inglés</strong>.
+                    </li>
+                    <li>
+                      Acreditar nivel de competencia <strong>B2 en inglés</strong>, según lo establecido por el Marco Común Europeo.
+                    </li>
+                    <li>
+                      Certificar un total de <strong>200 horas</strong> de actividad extracurricular para optar al título.
+                    </li>
+                    <li className="flex items-start justify-between gap-2">
+                      <span>Presentar la prueba <strong>Saber Pro</strong> al completar el 75% de los créditos (107 cr.).</span>
+                      <span
+                        className={`shrink-0 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
+                          saberProMissing === 0
+                            ? isLightSheet
+                              ? 'bg-[#D1FAE5] text-[#065F46]'
+                              : 'bg-[#064E3B] text-[#6EE7B7]'
+                            : isLightSheet
+                              ? 'bg-[#FEF3C7] text-[#92400E]'
+                              : 'bg-[#78350F] text-[#FDE68A]'
+                        }`}
+                      >
+                        {saberProMissing === 0 ? '✓ Habilitado' : `Faltan ${saberProMissing} cr`}
+                      </span>
+                    </li>
+                  </ol>
+                </div>
+
+                <div className="pt-2 border-t border-current/15 flex items-center justify-between text-[10px] opacity-75">
+                  <span>Plan de Estudios 2019 · UPB Montería</span>
+                  <span>Facultad de Ingeniería Civil</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-      </section>
+      </div>
     </div>
   );
 }
