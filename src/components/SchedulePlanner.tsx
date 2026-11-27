@@ -18,18 +18,29 @@ import {
   Heart,
   Info,
   Layers,
+  Lock,
+  MessageSquareHeart,
   Moon,
   Plus,
   Search,
   Share2,
   Sparkles,
+  Star,
   Sun,
   Trash2,
+  Unlock,
   Wallet,
   X,
   Zap,
 } from 'lucide-react';
 import rawCatalog from '../data/sigaaCatalog2027.json';
+import {
+  evaluateStudentPensum,
+  PENSUM_BY_SIGAA_CODE,
+  type PublicPensumCourse,
+} from '../data/pensumCivil2019';
+import InteractivePensum from './InteractivePensum';
+import FeedbackModal from './FeedbackModal';
 import type {
   CourseGroup,
   CustomActivityBlock,
@@ -59,6 +70,7 @@ const SCENARIOS_STORAGE_KEY = 'upb_civil_2027_scenarios_v1';
 const ACTIVITIES_STORAGE_KEY = 'upb_civil_2027_activities_v1';
 const THEME_STORAGE_KEY = 'upb_civil_2027_theme_v1';
 const BUDGET_STORAGE_KEY = 'upb_civil_2027_budget_v1';
+const PENSUM_APPROVED_STORAGE_KEY = 'upb_civil_2027_approved_pensum_v1';
 
 // Enlaces públicos del proyecto y aportes voluntarios (sin teléfonos personales)
 const GITHUB_PROFILE_URL = 'https://github.com/teheransmit';
@@ -68,6 +80,7 @@ const PAYPAL_DONATE_URL =
   'https://www.paypal.com/donate/?business=santiagosmitttt%40gmail.com&no_recurring=0&item_name=Apoyo+Planificador+Horarios+Ing.+Civil+UPB&currency_code=USD';
 
 type FilterTab =
+  | 'eligible_for_me'
   | 'sem_1'
   | 'sem_2'
   | 'sem_3'
@@ -137,6 +150,11 @@ function createBlankScenario(name = 'Mi Horario 1'): ScheduleScenario {
 
 export default function SchedulePlanner() {
   const [darkMode, setDarkMode] = useState<boolean>(false);
+  const [mainView, setMainView] = useState<'schedule' | 'pensum'>('schedule');
+  const [approvedCourseIds, setApprovedCourseIds] = useState<number[]>([]);
+  const [filterByPensum, setFilterByPensum] = useState<boolean>(true);
+  const [showLockedSection, setShowLockedSection] = useState<boolean>(false);
+
   const [activeTab, setActiveTab] = useState<FilterTab>('sem_1');
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyScheduled, setOnlyScheduled] = useState(false);
@@ -149,9 +167,9 @@ export default function SchedulePlanner() {
   const [editingName, setEditingName] = useState('');
   const [showCompare, setShowCompare] = useState(false);
 
-  // Capas de la matriz
-  const [showGymHours, setShowGymHours] = useState(true);
-  const [showGymWindows, setShowGymWindows] = useState(true);
+  // Capas de la matriz (Gym UPB y Ventanas Gym APAGADOS por defecto para iniciar 100% en blanco)
+  const [showGymHours, setShowGymHours] = useState(false);
+  const [showGymWindows, setShowGymWindows] = useState(false);
   const [showActivities, setShowActivities] = useState(true);
   const [showActivityEditor, setShowActivityEditor] = useState(false);
   const [focusedActivityId, setFocusedActivityId] = useState<string | null>(null);
@@ -161,8 +179,9 @@ export default function SchedulePlanner() {
   const [showBudgetCalc, setShowBudgetCalc] = useState(false);
   const [budget, setBudget] = useState<BudgetConfig>(DEFAULT_BUDGET);
 
-  // Modal de Donaciones / Apoyo y GitHub
+  // Modales de Donaciones / Feedback
   const [showDonateModal, setShowDonateModal] = useState(false);
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
 
   // Toast
@@ -212,6 +231,19 @@ export default function SchedulePlanner() {
       if (rawAct) {
         const parsed = JSON.parse(rawAct) as CustomActivityBlock[];
         if (Array.isArray(parsed)) setActivities(parsed);
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const rawPensum = window.localStorage.getItem(PENSUM_APPROVED_STORAGE_KEY);
+      if (rawPensum) {
+        const parsed = JSON.parse(rawPensum) as number[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setApprovedCourseIds(parsed.filter((n) => typeof n === 'number'));
+          setActiveTab('eligible_for_me');
+        }
       }
     } catch {
       // ignore
@@ -290,6 +322,45 @@ export default function SchedulePlanner() {
     } catch {
       // ignore
     }
+  };
+
+  const persistApprovedPensum = (next: number[]) => {
+    setApprovedCourseIds(next);
+    try {
+      window.localStorage.setItem(PENSUM_APPROVED_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const studentPensum = useMemo(() => evaluateStudentPensum(approvedCourseIds), [approvedCourseIds]);
+  const hasPensumProgress = approvedCourseIds.length > 0;
+  const pensumFilterActive = filterByPensum && hasPensumProgress;
+
+  const resolveGroupPensumInfo = (
+    group: CourseGroup
+  ): {
+    pensumCourse: PublicPensumCourse | null;
+    status: 'approved' | 'available' | 'locked' | 'open';
+    missingPrereqs: PublicPensumCourse[];
+  } => {
+    if (group.bucket !== 'pensum_civil') {
+      return { pensumCourse: null, status: 'open', missingPrereqs: [] };
+    }
+    let found: PublicPensumCourse | null = null;
+    for (const sec of group.sections) {
+      const key = sec.subjectCourse.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (PENSUM_BY_SIGAA_CODE[key]) {
+        found = PENSUM_BY_SIGAA_CODE[key];
+        break;
+      }
+    }
+    if (!found) return { pensumCourse: null, status: 'open', missingPrereqs: [] };
+    return {
+      pensumCourse: found,
+      status: studentPensum.statusByS[found.s] || 'available',
+      missingPrereqs: studentPensum.unmetPrereqsByS[found.s] || [],
+    };
   };
 
   const updateBudget = (patch: Partial<BudgetConfig>) => {
@@ -374,9 +445,10 @@ export default function SchedulePlanner() {
     return list;
   }, []);
 
-  // Contadores rápidos por pestaña
+  // Contadores rápidos por pestaña (respetando filtro de Mi Pensum si está activo)
   const tabCounts = useMemo(() => {
     const counts: Record<string, number> = {
+      eligible_for_me: 0,
       all_civil: 0,
       optativas_civil: 0,
       electivas_cbfh: 0,
@@ -387,6 +459,13 @@ export default function SchedulePlanner() {
 
     for (const g of groupedCourses) {
       if (g.bucket === 'pensum_civil' && g.semester) {
+        const info = resolveGroupPensumInfo(g);
+        if (info.status === 'available') {
+          counts.eligible_for_me += 1;
+        }
+        if (pensumFilterActive && info.status !== 'available') {
+          continue;
+        }
         counts[`sem_${g.semester}`] = (counts[`sem_${g.semester}`] || 0) + 1;
         counts.all_civil += 1;
       } else {
@@ -394,45 +473,68 @@ export default function SchedulePlanner() {
       }
     }
     return counts;
-  }, [groupedCourses]);
+  }, [groupedCourses, pensumFilterActive, studentPensum]);
 
-  // Filtrado de grupos según pestaña + búsqueda + toggles
-  const filteredGroups = useMemo(() => {
+  // Filtrado de grupos según pestaña + búsqueda + toggles + Pensum (separa bloqueadas por prerrequisito)
+  const { filteredGroups, lockedGroupsForView, hiddenApprovedCount } = useMemo(() => {
     const q = searchQuery
       .trim()
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
 
-    return groupedCourses
-      .filter((g) => {
-        // Si hay búsqueda escrita, busca en TODO el catálogo para ahorrar clics
-        if (q) {
-          const hay = `${g.title} ${g.code} ${g.cycle} ${g.sections.map((s) => `${s.nrc} ${s.nrcDigits} ${s.professor} ${s.subjectName} ${s.attrCodes.join(' ')}`).join(' ')}`
-            .toLowerCase()
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '');
-          return hay.includes(q);
-        }
+    const inScope = groupedCourses.filter((g) => {
+      if (q) {
+        const hay = `${g.title} ${g.code} ${g.cycle} ${g.sections.map((s) => `${s.nrc} ${s.nrcDigits} ${s.professor} ${s.subjectName} ${s.attrCodes.join(' ')}`).join(' ')}`
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        return hay.includes(q);
+      }
 
-        if (activeTab === 'all_civil') return g.bucket === 'pensum_civil';
-        if (activeTab.startsWith('sem_')) {
-          const targetSem = Number(activeTab.replace('sem_', ''));
-          return g.bucket === 'pensum_civil' && g.semester === targetSem;
+      if (activeTab === 'eligible_for_me') return g.bucket === 'pensum_civil';
+      if (activeTab === 'all_civil') return g.bucket === 'pensum_civil';
+      if (activeTab.startsWith('sem_')) {
+        const targetSem = Number(activeTab.replace('sem_', ''));
+        return g.bucket === 'pensum_civil' && g.semester === targetSem;
+      }
+      return g.bucket === activeTab;
+    });
+
+    const available: CourseGroup[] = [];
+    const locked: Array<{ group: CourseGroup; missing: PublicPensumCourse[] }> = [];
+    let approvedHidden = 0;
+
+    for (const g of inScope) {
+      const info = resolveGroupPensumInfo(g);
+      if (pensumFilterActive && g.bucket === 'pensum_civil') {
+        if (info.status === 'approved') {
+          approvedHidden++;
+          continue;
         }
-        return g.bucket === activeTab;
-      })
-      .map((g) => {
-        let secs = g.sections;
-        if (onlyScheduled) secs = secs.filter((s) => s.meetings.length > 0);
-        if (onlyCivilGroups && g.bucket === 'pensum_civil') {
-          const civ = secs.filter((s) => s.isCivilAllocated);
-          if (civ.length > 0) secs = civ;
+        if (info.status === 'locked') {
+          locked.push({ group: g, missing: info.missingPrereqs });
+          continue;
         }
-        return { ...g, sections: secs };
-      })
-      .filter((g) => g.sections.length > 0);
-  }, [groupedCourses, activeTab, searchQuery, onlyScheduled, onlyCivilGroups]);
+      }
+
+      let secs = g.sections;
+      if (onlyScheduled) secs = secs.filter((s) => s.meetings.length > 0);
+      if (onlyCivilGroups && g.bucket === 'pensum_civil') {
+        const civ = secs.filter((s) => s.isCivilAllocated);
+        if (civ.length > 0) secs = civ;
+      }
+      if (secs.length > 0) {
+        available.push({ ...g, sections: secs });
+      }
+    }
+
+    return {
+      filteredGroups: available,
+      lockedGroupsForView: locked,
+      hiddenApprovedCount: approvedHidden,
+    };
+  }, [groupedCourses, activeTab, searchQuery, onlyScheduled, onlyCivilGroups, pensumFilterActive, studentPensum]);
 
   // Bloques visuales de clases en la matriz
   const scheduleBlocks = useMemo(() => {
@@ -621,9 +723,15 @@ export default function SchedulePlanner() {
     }
   };
 
-  // Cargar automáticamente 1 semestre completo (elige el primer grupo Civil sin cruce de cada materia del semestre)
+  // Cargar automáticamente 1 semestre completo (respetando Mi Pensum si está activo)
   const handleLoadSemesterPreset = (semNum: number) => {
-    const semGroups = groupedCourses.filter((g) => g.bucket === 'pensum_civil' && g.semester === semNum);
+    const semGroups = groupedCourses.filter((g) => {
+      if (g.bucket !== 'pensum_civil' || g.semester !== semNum) return false;
+      if (pensumFilterActive) {
+        return resolveGroupPensumInfo(g).status === 'available';
+      }
+      return true;
+    });
     const chosen: SigaaSection[] = [];
     const chosenNrcs: string[] = [];
 
@@ -906,6 +1014,16 @@ export default function SchedulePlanner() {
 
             <button
               type="button"
+              onClick={() => setShowFeedbackModal(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 transition-colors"
+              title="Calificar la página con estrellas y dejar comentarios o sugerencias"
+            >
+              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+              <span>Opinar</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowDonateModal(true)}
               className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white shadow-xs transition-all"
               title="Apoyar el proyecto con un aporte voluntario (Bre-B Nu o PayPal)"
@@ -927,6 +1045,104 @@ export default function SchedulePlanner() {
       </header>
 
       <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-4 space-y-4">
+        {/* CONMUTADOR PRINCIPAL: 1. MI PENSUM (QUÉ YA CURSASTE) ↔ 2. ARMAR HORARIO 2027-I */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMainView('pensum')}
+              className={`cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                mainView === 'pensum'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+              <span>1. Mi Pensum (Qué ya cursaste)</span>
+              <span
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                  mainView === 'pensum'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400'
+                }`}
+              >
+                {hasPensumProgress ? `${studentPensum.approvedCount}/59` : 'Nuevo'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMainView('schedule')}
+              className={`cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                mainView === 'schedule'
+                  ? 'bg-slate-900 dark:bg-emerald-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Calendar className="w-4 h-4" />
+              <span>2. Armar Horario 2027-I</span>
+              <span
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                  mainView === 'schedule'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {totalCredits} cr
+              </span>
+            </button>
+          </div>
+
+          {hasPensumProgress ? (
+            <div className="flex flex-wrap items-center gap-2 px-2">
+              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                Pensum activo: {studentPensum.approvedCredits} cr aprobados · {tabCounts.eligible_for_me || 0} materias habilitadas en 2027-I
+              </span>
+              {mainView === 'schedule' && (
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
+                  <input
+                    type="checkbox"
+                    checked={filterByPensum}
+                    onChange={(e) => setFilterByPensum(e.target.checked)}
+                    className="accent-emerald-600"
+                  />
+                  <span>Ocultar ya vistas y bloqueadas</span>
+                </label>
+              )}
+            </div>
+          ) : (
+            mainView === 'schedule' && (
+              <button
+                type="button"
+                onClick={() => setMainView('pensum')}
+                className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>¿Quieres ver solo las materias que puedes cursar? Marca tu Pensum →</span>
+              </button>
+            )
+          )}
+        </div>
+
+        {mainView === 'pensum' ? (
+          <InteractivePensum
+            approvedCourseIds={approvedCourseIds}
+            onChangeApproved={(next) => {
+              persistApprovedPensum(next);
+              if (next.length > 0 && activeTab === 'sem_1') {
+                setActiveTab('eligible_for_me');
+              }
+            }}
+            onGoToSchedule={() => {
+              if (approvedCourseIds.length > 0) {
+                setFilterByPensum(true);
+                setActiveTab('eligible_for_me');
+              }
+              setMainView('schedule');
+            }}
+          />
+        ) : (
+          <>
         {/* PANEL 1: GESTOR DE MÚLTIPLES HORARIOS Y COMPARADOR */}
         <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 shadow-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1475,6 +1691,30 @@ export default function SchedulePlanner() {
                 )}
               </div>
 
+              {/* Botón rápido Disponibles para mí (cuando el estudiante marcó su Pensum) */}
+              {pensumFilterActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setActiveTab('eligible_for_me');
+                  }}
+                  className={`cursor-pointer w-full px-3 py-2 rounded-xl text-xs font-extrabold transition-all border flex items-center justify-between ${
+                    !searchQuery && activeTab === 'eligible_for_me'
+                      ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                      : 'bg-emerald-50 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-300 border-emerald-300/70 dark:border-emerald-800/70 hover:bg-emerald-100'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>Disponibles según mi Pensum</span>
+                  </span>
+                  <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/15">
+                    {tabCounts.eligible_for_me || 0}
+                  </span>
+                </button>
+              )}
+
               {/* Selector de Semestres 1 a 9 (Plan de Estudios Civil 2019) */}
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 block mb-1.5">
@@ -1596,8 +1836,21 @@ export default function SchedulePlanner() {
             {/* Lista scrolleable de materias del filtro actual */}
             <div className="space-y-2.5 max-h-[760px] overflow-y-auto pr-1">
               {filteredGroups.length === 0 ? (
-                <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No se encontraron materias con ese filtro. Prueba limpiar el buscador o cambiar de pestaña.
+                <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                  <p>
+                    {pensumFilterActive && hiddenApprovedCount > 0
+                      ? `Ya aprobaste todas las materias de esta sección (${hiddenApprovedCount} ocultas según tu Pensum).`
+                      : 'No se encontraron materias habilitadas con ese filtro.'}
+                  </p>
+                  {pensumFilterActive && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('eligible_for_me')}
+                      className="cursor-pointer px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
+                    >
+                      Ver mis {tabCounts.eligible_for_me || 0} materias disponibles →
+                    </button>
+                  )}
                 </div>
               ) : (
                 filteredGroups.map((group) => {
@@ -1765,6 +2018,46 @@ export default function SchedulePlanner() {
                     </div>
                   );
                 })
+              )}
+
+              {/* Bloqueadas por prerrequisito (cuando el filtro de Mi Pensum está activo) */}
+              {pensumFilterActive && lockedGroupsForView.length > 0 && (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60 p-3 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowLockedSection((v) => !v)}
+                    className="cursor-pointer w-full flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-rose-500" />
+                      <span>Bloqueadas por prerrequisito ({lockedGroupsForView.length})</span>
+                    </span>
+                    <span className="text-[10px] underline">
+                      {showLockedSection ? 'Ocultar' : 'Ver cuáles faltan'}
+                    </span>
+                  </button>
+
+                  {showLockedSection && (
+                    <div className="space-y-1.5 pt-1">
+                      {lockedGroupsForView.map(({ group, missing }) => (
+                        <div
+                          key={group.groupKey}
+                          className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-[11px] opacity-80"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-700 dark:text-slate-200">{group.title}</span>
+                            <span className="text-[10px] font-mono text-slate-400">
+                              Sem {group.semester} · {group.credits} cr
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 font-semibold">
+                            Falta aprobar: {missing.map((m) => m.name).join(', ')}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </aside>
@@ -2019,8 +2312,10 @@ export default function SchedulePlanner() {
             </div>
           </section>
         </div>
+          </>
+        )}
 
-        {/* Footer informativo con GitHub y Apoyo Voluntario */}
+        {/* Footer informativo con GitHub, Feedback y Apoyo Voluntario */}
         <footer className="pt-4 pb-8 text-center text-[11px] text-slate-500 dark:text-slate-400 space-y-2">
           <div className="flex flex-wrap items-center justify-center gap-2">
             <a
@@ -2043,6 +2338,14 @@ export default function SchedulePlanner() {
             </a>
             <button
               type="button"
+              onClick={() => setShowFeedbackModal(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 font-bold hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors"
+            >
+              <MessageSquareHeart className="w-3.5 h-3.5" />
+              <span>Calificar / Dejar Feedback</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowDonateModal(true)}
               className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/70 text-purple-700 dark:text-purple-300 font-bold hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-colors"
             >
@@ -2059,18 +2362,25 @@ export default function SchedulePlanner() {
         </footer>
       </main>
 
-      {/* MODAL DE APOYO / DONACIONES VOLUNTARIAS + GITHUB */}
+      {/* MODAL DE FEEDBACK (ESTRELLAS + COMENTARIOS -> GOOGLE DRIVE SHEETS) */}
+      <FeedbackModal
+        open={showFeedbackModal}
+        onClose={() => setShowFeedbackModal(false)}
+        onSubmittedToast={showToast}
+      />
+
+      {/* MODAL DE APOYO / DONACIONES VOLUNTARIAS + QR BRE-B NU + PAYPAL + GITHUB */}
       {showDonateModal && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowDonateModal(false)}
         >
           <div
-            className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+            className="w-full max-w-lg max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Cabecera del Modal */}
-            <div className="px-5 py-4 bg-gradient-to-r from-purple-700 via-fuchsia-600 to-teal-500 text-white flex items-center justify-between gap-3">
+            <div className="px-5 py-4 bg-gradient-to-r from-purple-700 via-fuchsia-600 to-teal-500 text-white flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center">
                   <Heart className="w-5 h-5 fill-current" />
@@ -2092,12 +2402,12 @@ export default function SchedulePlanner() {
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 space-y-4 overflow-y-auto">
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 Si esta herramienta te ahorró tiempo armando tu horario 2027-I y quieres apoyar el mantenimiento y futuras actualizaciones del catálogo SIGAA, puedes dejar un aporte voluntario o darle una estrella en GitHub:
               </p>
 
-              {/* OPCIÓN 1: BRE-B | NU CON LLAVE ALFANUMÉRICA PRIVADA (@STM159) */}
+              {/* OPCIÓN 1: BRE-B | NU CON TARJETA QR EDITADA Y LLAVE @STM159 */}
               <div className="rounded-2xl border border-purple-200 dark:border-purple-800/70 bg-gradient-to-br from-purple-50 via-white to-teal-50/70 dark:from-purple-950/40 dark:via-slate-900 dark:to-teal-950/30 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -2112,6 +2422,15 @@ export default function SchedulePlanner() {
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
                     Colombia · $0 comisión · Al instante
                   </span>
+                </div>
+
+                {/* Tarjeta QR Bre-B | Nu editada con Llave @STM159 */}
+                <div className="flex justify-center">
+                  <img
+                    src="./qr-breb-nu.png"
+                    alt="Código QR Bre-B Nu — Llave @STM159"
+                    className="w-56 sm:w-64 rounded-2xl border border-purple-200/80 dark:border-purple-800/60 shadow-sm bg-white"
+                  />
                 </div>
 
                 <div className="p-3 rounded-xl bg-white dark:bg-slate-950/70 border border-purple-200/80 dark:border-purple-800/60 flex flex-wrap items-center justify-between gap-2">
@@ -2138,7 +2457,7 @@ export default function SchedulePlanner() {
                 </div>
 
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
-                  Desde <strong>Nequi, Bancolombia, Daviplata, Nu</strong> o cualquier banco en Colombia: entra a <strong>Bre-B / Transferir con llave</strong> y pega <strong>{BREB_PUBLIC_KEY}</strong>. Llega en segundos y sin costo.
+                  Escanea el QR o desde <strong>Nequi, Bancolombia, Daviplata, Nu</strong> entra a <strong>Bre-B / Transferir con llave</strong> y pega <strong>{BREB_PUBLIC_KEY}</strong>. Llega en segundos y sin costo.
                 </p>
               </div>
 
