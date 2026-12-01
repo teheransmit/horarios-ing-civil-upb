@@ -13,6 +13,7 @@ import {
   Dumbbell,
   Edit3,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Github,
   GraduationCap,
@@ -33,6 +34,7 @@ import {
   Sun,
   Trash2,
   Unlock,
+  Users,
   Wallet,
   X,
   Zap,
@@ -87,6 +89,7 @@ const PENSUM_APPROVED_STORAGE_KEY = 'upb_civil_2027_approved_pensum_v1';
 // Enlaces públicos del proyecto y aportes voluntarios (sin teléfonos personales)
 const GITHUB_PROFILE_URL = 'https://github.com/teheransmit';
 const GITHUB_REPO_URL = 'https://github.com/teheransmit/horarios-ing-civil-upb';
+const FACEBOOK_CIVIL_GROUP_URL = 'https://www.facebook.com/groups/3234945943456020';
 const BREB_PUBLIC_KEY = '@STM159';
 const PAYPAL_DONATE_URL =
   'https://www.paypal.com/donate/?business=santiagosmitttt%40gmail.com&no_recurring=0&item_name=Apoyo+Planificador+Horarios+Ing.+Civil+UPB&currency_code=USD';
@@ -792,7 +795,7 @@ export default function SchedulePlanner() {
     }
   };
 
-  // Cargar automáticamente 1 semestre completo (respetando Mi Pensum si está activo)
+  // Agregar automáticamente las materias de 1 semestre SIN borrar las ya elegidas de otros semestres
   const handleLoadSemesterPreset = (semNum: number) => {
     const semGroups = groupedCourses.filter((g) => {
       if (g.bucket !== 'pensum_civil' || g.semester !== semNum) return false;
@@ -801,10 +804,16 @@ export default function SchedulePlanner() {
       }
       return true;
     });
-    const chosen: SigaaSection[] = [];
-    const chosenNrcs: string[] = [];
+
+    const chosen: SigaaSection[] = [...selectedSections];
+    const chosenNrcs: string[] = [...activeNrcs];
+    const chosenSet = new Set(chosenNrcs);
+    let addedCount = 0;
 
     for (const g of semGroups) {
+      // Si ya hay algún NRC elegido de esta materia, respetarlo sin duplicar
+      if (g.sections.some((s) => chosenSet.has(s.nrc))) continue;
+
       // Buscar el primer NRC sin cruce y con horario asignado (prioridad Civil)
       const candidates = g.sections;
       const nonClashingWithMeetings = candidates.find(
@@ -815,11 +824,18 @@ export default function SchedulePlanner() {
       if (pick) {
         chosen.push(pick);
         chosenNrcs.push(pick.nrc);
+        chosenSet.add(pick.nrc);
+        addedCount += 1;
       }
     }
 
+    if (addedCount === 0) {
+      showToast(`Las materias habilitadas de Semestre ${semNum} ya están agregadas en tu horario.`);
+      return;
+    }
+
     updateActiveScenario((sc) => ({ ...sc, nrcs: chosenNrcs }));
-    showToast(`Semestre ${semNum} cargado (${chosenNrcs.length} materias). Puedes ajustar cada NRC a tu gusto.`);
+    showToast(`+${addedCount} materia(s) de Semestre ${semNum} agregadas (sin borrar las de otros semestres).`);
   };
 
   const handleClearSchedule = () => {
@@ -1020,6 +1036,34 @@ export default function SchedulePlanner() {
     }
   };
 
+  const handleExportCsv = () => {
+    if (selectedSections.length === 0) {
+      showToast('Selecciona al menos una materia para descargar tu horario editable en Excel (.csv).');
+      return;
+    }
+    const escapeCsv = (val: string | number) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const headers = ['NRC', 'Código', 'Materia', 'Créditos', 'Horario', 'Docente'];
+    const rows = selectedSections.map((sec) => [
+      sec.nrcDigits,
+      sec.code,
+      sec.title,
+      sec.credits,
+      formatMeetingsSummary(sec.meetings),
+      sec.professor,
+    ]);
+    const csvContent = '\uFEFF' + [headers, ...rows].map((row) => row.map(escapeCsv).join(';')).join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Horario_UPB_Civil_2027-1_${(activeScenario?.name || 'plan').replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Horario editable descargado para Excel (.csv).');
+  };
+
   const handleSavePrefs = (nextPrefs: StudentPreferences) => {
     setPrefs(nextPrefs);
     saveStudentPreferences(nextPrefs);
@@ -1160,6 +1204,18 @@ export default function SchedulePlanner() {
             >
               <Settings2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
+
+            <a
+              href={FACEBOOK_CIVIL_GROUP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-[#1877F2] hover:bg-[#166FE5] text-white shadow-xs transition-colors"
+              title="Abrir Grupo Oficial de Ingeniería Civil UPB en Facebook (avisos, novedades y comunicados)"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Grupo Civil FB</span>
+              <span className="sm:hidden">FB Civil</span>
+            </a>
 
             <a
               href={GITHUB_PROFILE_URL}
@@ -2006,8 +2062,8 @@ export default function SchedulePlanner() {
                       completedSems.push(tab.label);
                       return false;
                     }
-                    // Si el semestre no tiene ninguna materia habilitada ahora (todas bloqueadas o aprobadas) y no es Sem 9, ocultarlo también si 0 disponibles
-                    if (tab.semNum <= 8 && (tabCounts[tab.id] || 0) === 0) {
+                    // Si el semestre no tiene ninguna materia habilitada ahora (todas bloqueadas o aprobadas), ocultarlo (incluido Sem 9)
+                    if ((tabCounts[tab.id] || 0) === 0) {
                       return false;
                     }
                     return true;
@@ -2015,7 +2071,7 @@ export default function SchedulePlanner() {
 
                   return (
                     <div className="space-y-1.5">
-                      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-3 gap-1">
+                      <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-4 gap-1">
                         {visibleTabs.map((tab) => {
                           const isActive = !searchQuery && activeTab === tab.id;
                           return (
@@ -2107,10 +2163,10 @@ export default function SchedulePlanner() {
                     type="button"
                     onClick={() => handleLoadSemesterPreset(currentSemNumber)}
                     className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-colors"
-                    title={`Seleccionar automáticamente todas las materias de Semestre ${currentSemNumber} sin cruces`}
+                    title={`Agregar las materias habilitadas de Semestre ${currentSemNumber} sin borrar las que ya elegiste de otros semestres`}
                   >
                     <Sparkles className="w-3 h-3" />
-                    <span>Cargar Sem {currentSemNumber}</span>
+                    <span>+ Agregar Sem {currentSemNumber}</span>
                   </button>
                 )}
               </div>
@@ -2733,6 +2789,14 @@ export default function SchedulePlanner() {
                     </button>
                     <button
                       type="button"
+                      onClick={handleExportCsv}
+                      className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-colors"
+                      title="Descargar tabla editable en Excel / Google Sheets (.csv)"
+                    >
+                      <FileSpreadsheet className="w-3 h-3" /> Excel editable (.csv)
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleCopyNrcs}
                       className="cursor-pointer text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
                     >
@@ -2805,6 +2869,18 @@ export default function SchedulePlanner() {
         {/* Footer informativo con GitHub, Feedback y Apoyo Voluntario */}
         <footer className="pt-4 pb-8 text-center text-[11px] text-slate-500 dark:text-slate-400 space-y-2">
           <div className="flex flex-wrap items-center justify-center gap-2">
+            <a
+              href={FACEBOOK_CIVIL_GROUP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1877F2]/10 dark:bg-[#1877F2]/20 border border-[#1877F2]/40 text-[#1877F2] dark:text-sky-300 font-bold hover:bg-[#1877F2]/20 transition-colors"
+              title="Abrir Grupo Oficial de Ingeniería Civil UPB en Facebook (avisos, novedades y comunicados)"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Grupo Oficial Ing. Civil UPB (Facebook)</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+
             <a
               href={GITHUB_PROFILE_URL}
               target="_blank"
