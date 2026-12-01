@@ -169,6 +169,7 @@ export default function SchedulePlanner() {
   const [mainView, setMainView] = useState<'schedule' | 'pensum'>('pensum');
   const [approvedCourseIds, setApprovedCourseIds] = useState<number[]>([]);
   const [filterByPensum, setFilterByPensum] = useState<boolean>(true);
+  const [hideLockedPrereqs, setHideLockedPrereqs] = useState<boolean>(false);
   const [showLockedSection, setShowLockedSection] = useState<boolean>(false);
 
   const [activeTab, setActiveTab] = useState<FilterTab>('sem_1');
@@ -531,7 +532,10 @@ export default function SchedulePlanner() {
         if (info.status === 'available') {
           counts.eligible_for_me += 1;
         }
-        if (pensumFilterActive && info.status !== 'available') {
+        if (pensumFilterActive && info.status === 'approved') {
+          continue;
+        }
+        if (pensumFilterActive && hideLockedPrereqs && info.status === 'locked') {
           continue;
         }
         counts[`sem_${g.semester}`] = (counts[`sem_${g.semester}`] || 0) + 1;
@@ -544,7 +548,7 @@ export default function SchedulePlanner() {
       }
     }
     return counts;
-  }, [groupedCourses, pensumFilterActive, studentPensum]);
+  }, [groupedCourses, pensumFilterActive, hideLockedPrereqs, studentPensum]);
 
   // Filtrado de grupos según pestaña + búsqueda + toggles + Pensum (separa bloqueadas por prerrequisito en TODAS las pestañas)
   const { filteredGroups, lockedGroupsForView, hiddenApprovedCount } = useMemo(() => {
@@ -583,7 +587,7 @@ export default function SchedulePlanner() {
           approvedHidden++;
           continue;
         }
-        if (info.status === 'locked') {
+        if (info.status === 'locked' && (hideLockedPrereqs || activeTab === 'eligible_for_me')) {
           locked.push({ group: g, missing: info.missingPrereqs });
           continue;
         }
@@ -605,7 +609,7 @@ export default function SchedulePlanner() {
       lockedGroupsForView: locked,
       hiddenApprovedCount: approvedHidden,
     };
-  }, [groupedCourses, activeTab, searchQuery, onlyScheduled, onlyCivilGroups, pensumFilterActive, studentPensum]);
+  }, [groupedCourses, activeTab, searchQuery, onlyScheduled, onlyCivilGroups, pensumFilterActive, hideLockedPrereqs, studentPensum]);
 
   // Bloques visuales de clases en la matriz
   const scheduleBlocks = useMemo(() => {
@@ -800,7 +804,9 @@ export default function SchedulePlanner() {
     const semGroups = groupedCourses.filter((g) => {
       if (g.bucket !== 'pensum_civil' || g.semester !== semNum) return false;
       if (pensumFilterActive) {
-        return resolveGroupPensumInfo(g).status === 'available';
+        const st = resolveGroupPensumInfo(g).status;
+        if (st === 'approved') return false;
+        if (hideLockedPrereqs && st === 'locked') return false;
       }
       return true;
     });
@@ -1315,15 +1321,31 @@ export default function SchedulePlanner() {
                 Pensum activo: {studentPensum.approvedCredits} cr aprobados · {tabCounts.eligible_for_me || 0} materias habilitadas en 2027-I
               </span>
               {mainView === 'schedule' && (
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
-                  <input
-                    type="checkbox"
-                    checked={filterByPensum}
-                    onChange={(e) => setFilterByPensum(e.target.checked)}
-                    className="accent-emerald-600"
-                  />
-                  <span>Ocultar ya vistas y bloqueadas</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
+                    <input
+                      type="checkbox"
+                      checked={filterByPensum}
+                      onChange={(e) => setFilterByPensum(e.target.checked)}
+                      className="accent-emerald-600"
+                    />
+                    <span>Ocultar ya vistas</span>
+                  </label>
+                  {filterByPensum && (
+                    <label
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700"
+                      title="Actívalo si solo quieres ver materias cuyos prerrequisitos ya aprobaste (desactívalo para combinar libremente semestres como 6.°, 7.° y 8.°)"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={hideLockedPrereqs}
+                        onChange={(e) => setHideLockedPrereqs(e.target.checked)}
+                        className="accent-amber-600"
+                      />
+                      <span>Ocultar bloqueadas</span>
+                    </label>
+                  )}
+                </div>
               )}
             </div>
           ) : (
@@ -2217,6 +2239,9 @@ export default function SchedulePlanner() {
                   const selectedNrcInGroup =
                     group.sections.find((s) => activeNrcs.includes(s.nrc))?.nrc || 'none';
                   const isAnySelected = selectedNrcInGroup !== 'none';
+                  const pensumInfo = pensumFilterActive ? resolveGroupPensumInfo(group) : null;
+                  const missingPrereqs =
+                    pensumInfo && pensumInfo.status === 'locked' ? pensumInfo.missingPrereqs : [];
 
                   return (
                     <div
@@ -2247,11 +2272,15 @@ export default function SchedulePlanner() {
                               {group.cycle}
                             </span>
                           </div>
-                          {group.prereqs.length > 0 && (
+                          {missingPrereqs.length > 0 ? (
+                            <p className="text-[10px] text-amber-700 dark:text-amber-300 font-semibold mt-1">
+                              ⚠ Prerreq. pendiente: {missingPrereqs.map((p) => p.name).join(', ')} (puedes agregarla igual)
+                            </p>
+                          ) : group.prereqs.length > 0 ? (
                             <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
                               Prerreq.: {group.prereqs.join(', ')}
                             </p>
-                          )}
+                          ) : null}
                         </div>
                         <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 shrink-0">
                           {group.credits} cr
