@@ -18,6 +18,7 @@ import {
   Github,
   GraduationCap,
   Heart,
+  HelpCircle,
   Info,
   Laptop,
   Layers,
@@ -85,6 +86,7 @@ const ACTIVITIES_STORAGE_KEY = 'upb_civil_2027_activities_v1';
 const THEME_STORAGE_KEY = 'upb_civil_2027_theme_v1';
 const BUDGET_STORAGE_KEY = 'upb_civil_2027_budget_v1';
 const PENSUM_APPROVED_STORAGE_KEY = 'upb_civil_2027_approved_pensum_v1';
+const TIPS_DISMISSED_STORAGE_KEY = 'upb_civil_2027_tips_dismissed_v1';
 
 // Enlaces públicos del proyecto y aportes voluntarios (sin teléfonos personales)
 const GITHUB_PROFILE_URL = 'https://github.com/teheransmit';
@@ -206,9 +208,11 @@ export default function SchedulePlanner() {
   const isMobileMode = prefs.deviceMode === 'mobile';
   const usesUpbGym = prefs.usesUpbGym;
 
-  // Modales de Donaciones / Feedback
+  // Modales de Donaciones / Feedback / Guía Rápida
   const [showDonateModal, setShowDonateModal] = useState(false);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [tipsDismissed, setTipsDismissed] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
 
   // Toast
@@ -238,6 +242,14 @@ export default function SchedulePlanner() {
       } else if (savedTheme === 'light') {
         setDarkMode(false);
         document.documentElement.classList.remove('dark');
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      if (window.localStorage.getItem(TIPS_DISMISSED_STORAGE_KEY) === '1') {
+        setTipsDismissed(true);
       }
     } catch {
       // ignore
@@ -1236,6 +1248,16 @@ export default function SchedulePlanner() {
 
             <button
               type="button"
+              onClick={() => setShowGuideModal(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/50 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-300 border border-teal-300/80 dark:border-teal-700/70 transition-colors"
+              title="Guía rápida de 4 pasos para armar y descargar tu horario sin enredos"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">¿Cómo usar?</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowFeedbackModal(true)}
               className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 transition-colors"
               title="Calificar la página con estrellas y dejar comentarios o sugerencias"
@@ -1361,6 +1383,50 @@ export default function SchedulePlanner() {
             )
           )}
         </div>
+
+        {/* Tip rápido descartable de 1 línea para evitar enredos al marcar pensum o mezclar semestres */}
+        {!tipsDismissed && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-teal-50/80 dark:bg-teal-950/35 border border-teal-200/80 dark:border-teal-800/60 text-[11px] text-teal-900 dark:text-teal-200">
+            <div className="flex items-center gap-2 min-w-0">
+              <Info className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>
+                {mainView === 'pensum' ? (
+                  <>
+                    <strong>Tip rápido:</strong> marca tu último semestre aprobado y luego toca cualquier materia individual si aún te falta cursarla.
+                  </>
+                ) : (
+                  <>
+                    <strong>Tip rápido:</strong> puedes mezclar semestres (6.°, 7.°, 8.° y electivas) sin miedo — tus materias no se borran. Descarga en <strong>PDF UPB</strong>, <strong>Excel (.csv)</strong> o copia tu enlace en <strong>Compartir</strong>.
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowGuideModal(true)}
+                className="cursor-pointer font-extrabold underline hover:text-teal-700 dark:hover:text-white"
+              >
+                Ver guía (4 pasos)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipsDismissed(true);
+                  try {
+                    window.localStorage.setItem(TIPS_DISMISSED_STORAGE_KEY, '1');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="cursor-pointer p-0.5 rounded-md hover:bg-teal-200/60 dark:hover:bg-teal-800/60 text-teal-700 dark:text-teal-300"
+                title="Ocultar tip"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {mainView === 'pensum' ? (
           <InteractivePensum
@@ -2930,6 +2996,16 @@ export default function SchedulePlanner() {
             </a>
             <button
               type="button"
+              onClick={() => setShowGuideModal(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/50 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-300 border border-teal-300/80 dark:border-teal-700/70 transition-colors"
+              title="Guía rápida de 4 pasos para armar y descargar tu horario sin enredos"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">¿Cómo usar?</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowFeedbackModal(true)}
               className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 font-bold hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors"
             >
@@ -3109,6 +3185,91 @@ export default function SchedulePlanner() {
                   <span>⭐ Dejar estrella en GitHub</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE GUÍA RÁPIDA (4 PASOS) */}
+      {showGuideModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowGuideModal(false)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[90vh] bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
+                  <HelpCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black tracking-tight">Cómo armar tu horario en 4 pasos</h3>
+                  <p className="text-[11px] text-white/90">Guía rápida · Ingeniería Civil UPB Montería</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGuideModal(false)}
+                className="cursor-pointer p-1.5 rounded-xl bg-white/15 hover:bg-white/25 transition-colors"
+                title="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 overflow-y-auto text-xs text-slate-700 dark:text-slate-200">
+              <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-emerald-600 text-white font-black text-xs flex items-center justify-center shrink-0">1</span>
+                <div>
+                  <p className="font-extrabold text-slate-900 dark:text-white">Marca lo que ya aprobaste en «1. Mi Pensum»</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                    Usa el botón rápido de tu último semestre cursado y luego haz clic en cualquier materia individual para marcarla como <strong>aprobada</strong> o dejarla <strong>pendiente</strong>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-sky-600 text-white font-black text-xs flex items-center justify-center shrink-0">2</span>
+                <div>
+                  <p className="font-extrabold text-slate-900 dark:text-white">Mezcla semestres sin miedo en «2. Armar Horario»</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                    Puedes combinar materias de 6.°, 7.°, 8.°, optativas, electivas o inglés. Cambiar de pestaña o pulsar <strong>+ Agregar Sem X</strong> <strong>nunca borra</strong> las materias que ya elegiste de otros semestres.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/60 flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-indigo-600 text-white font-black text-xs flex items-center justify-center shrink-0">3</span>
+                <div>
+                  <p className="font-extrabold text-slate-900 dark:text-white">Compara varias opciones de horario</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                    Usa <strong>+ Nuevo</strong> o <strong>Duplicar</strong> en «Mis Horarios» para crear Plan A y Plan B sin perder tu borrador. Todo se guarda automático en tu navegador.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60 flex gap-3">
+                <span className="w-6 h-6 rounded-full bg-rose-600 text-white font-black text-xs flex items-center justify-center shrink-0">4</span>
+                <div>
+                  <p className="font-extrabold text-slate-900 dark:text-white">Descarga o guarda tu enlace editable</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                    Descarga en <strong>PDF UPB</strong> (formato oficial para imprimir), en <strong>Excel editable (.csv)</strong> para modificarlo aparte, o pulsa <strong>Compartir</strong> para guardar tu enlace y volver a editarlo cuando quieras.
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowGuideModal(false)}
+                  className="cursor-pointer px-4 py-2 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-colors"
+                >
+                  ¡Entendido, vamos a armar mi horario!
+                </button>
               </div>
             </div>
           </div>
