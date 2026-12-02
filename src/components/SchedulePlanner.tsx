@@ -925,6 +925,22 @@ export default function SchedulePlanner() {
     setShowActivityEditor(true);
   };
 
+  const handleAddExternalGym = () => {
+    const item: CustomActivityBlock = {
+      id: `gym-ext-${Date.now()}`,
+      label: 'Mi Gym (Externo)',
+      days: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'],
+      startTime: '18:00',
+      durationMin: 120,
+      enabled: true,
+    };
+    persistActivities([...activities, item]);
+    setFocusedActivityId(item.id);
+    setShowActivities(true);
+    setShowActivityEditor(true);
+    showToast('Bloque «Mi Gym (Externo)» agregado (2h). Ajusta la hora (ej. 06:00 o 18:00) y los días a tu gusto.');
+  };
+
   const updateActivity = (id: string, patch: Partial<CustomActivityBlock>) => {
     persistActivities(activities.map((a) => (a.id === id ? { ...a, ...patch } : a)));
   };
@@ -1881,7 +1897,7 @@ export default function SchedulePlanner() {
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
-                <span>Mis Actividades ({activities.filter((a) => a.enabled).length})</span>
+                <span>Mis Actividades / Gym externo ({activities.filter((a) => a.enabled).length})</span>
               </button>
             </div>
           </div>
@@ -1894,13 +1910,21 @@ export default function SchedulePlanner() {
               <div>
                 <h3 className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  Mis Actividades / Compromisos Personales (100% editables)
+                  Mis Actividades / Gym Externo (100% editables)
                 </h3>
                 <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 mt-0.5">
-                  Agrega bloques de trabajo, transporte, monitorías o entrenamiento externo. Se guardan solo en tu navegador y bloquean cruces en tiempo real.
+                  Agrega tu gimnasio externo (fuera de la UPB), trabajo, transporte o monitorías. Se guardan solo en tu navegador y detectan cruces en tiempo real.
                 </p>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleAddExternalGym}
+                  className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
+                  title="Crear bloque rápido de gimnasio externo (2 horas, L–V, hora editable)"
+                >
+                  <Dumbbell className="w-3.5 h-3.5" /> + Gym externo (2h)
+                </button>
                 <button
                   type="button"
                   onClick={handleAddActivity}
@@ -1920,7 +1944,7 @@ export default function SchedulePlanner() {
 
             {activities.length === 0 ? (
               <div className="p-4 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-dashed border-amber-300 dark:border-amber-800 text-center text-xs text-slate-600 dark:text-slate-300">
-                No tienes actividades personales registradas todavía. Pulsa <strong>+ Agregar actividad</strong> si trabajas o tienes compromisos fijos en la semana.
+                No tienes actividades registradas todavía. Pulsa <strong>+ Gym externo (2h)</strong> para agregar tu gimnasio fuera de la UPB o <strong>+ Agregar actividad</strong> para trabajo u otros compromisos.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
