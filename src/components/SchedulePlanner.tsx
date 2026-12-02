@@ -79,6 +79,7 @@ import {
   TOTAL_MINUTES,
   UPB_GYM_HOURS,
 } from '../lib/scheduleUtils';
+import { exportUpbSchedulePdf } from '../lib/pdfScheduleExporter';
 
 const CATALOG = rawCatalog as SigaaCatalogPayload;
 const SCENARIOS_STORAGE_KEY = 'upb_civil_2027_scenarios_v1';
@@ -1040,17 +1041,18 @@ export default function SchedulePlanner() {
     showToast('Archivo .ics descargado (listo para Google Calendar / Apple Calendar).');
   };
 
-  const handleExportPdf = async () => {
+  const handleExportPdf = () => {
     if (selectedSections.length === 0) {
       showToast('Selecciona al menos una materia para descargar tu horario en PDF formato UPB.');
       return;
     }
     try {
-      const { exportUpbSchedulePdf } = await import('../lib/pdfScheduleExporter');
       const fileName = exportUpbSchedulePdf(activeScenario || { name: 'Mi Horario' }, selectedSections);
       showToast(`PDF formato oficial UPB descargado (${fileName}).`);
-    } catch {
-      showToast('No se pudo generar el PDF. Intenta nuevamente.');
+    } catch (err) {
+      console.error('[PDF UPB] Error generando PDF:', err);
+      const detail = err instanceof Error ? err.message : String(err);
+      showToast(`No se pudo generar el PDF: ${detail}`);
     }
   };
 
